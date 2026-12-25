@@ -237,10 +237,19 @@ describe('NetworkSwitcher Component', () => {
     fireEvent.click(screen.getByText(name).closest('button')!);
 
     await waitFor(() => {
-      expect(mockEthereum.request).toHaveBeenLastCalledWith({
-        method: 'wallet_addEthereumChain',
-        params: [params],
+      expect(mockEthereum.request).toHaveBeenNthCalledWith(3, {
+        method: 'wallet_switchEthereumChain',
+        params: [{ chainId: params.chainId }],
       });
+    });
+    expect(mockEthereum.request).toHaveBeenCalledTimes(3);
+    expect(mockEthereum.request).toHaveBeenNthCalledWith(1, {
+      method: 'wallet_switchEthereumChain',
+      params: [{ chainId: params.chainId }],
+    });
+    expect(mockEthereum.request).toHaveBeenNthCalledWith(2, {
+      method: 'wallet_addEthereumChain',
+      params: [params],
     });
   });
 
