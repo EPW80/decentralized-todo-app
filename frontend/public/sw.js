@@ -1,5 +1,5 @@
-const CACHE_NAME = 'detodo-v1';
-const RUNTIME_CACHE = 'detodo-runtime-v1';
+const CACHE_NAME = 'detodo-v2';
+const RUNTIME_CACHE = 'detodo-runtime-v2';
 
 // Assets to cache on install
 const PRECACHE_ASSETS = [

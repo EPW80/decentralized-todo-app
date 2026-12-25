@@ -143,10 +143,10 @@ describe('NetworkActivityStats Component', () => {
     // Verify subscription was established
     expect(mockProvider.on).toHaveBeenCalledWith('block', expect.any(Function));
 
-    // Unmount the component - cleanup must detach the exact block listener
+    const handler = mockProvider.on.mock.calls[0][1];
     unmount();
 
-    expect(mockProvider.off).toHaveBeenCalledWith('block', mockProvider.on.mock.calls[0][1]);
+    expect(mockProvider.off).toHaveBeenCalledWith('block', handler);
   });
 
   it('handles provider errors gracefully', async () => {

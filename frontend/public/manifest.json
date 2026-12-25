@@ -2,29 +2,22 @@
   "name": "Decentralized Todo - Blockchain Task Manager",
   "short_name": "DeTodo",
   "description": "Manage your tasks on the blockchain with complete transparency and ownership",
-  "theme_color": "#667eea",
-  "background_color": "#ffffff",
+  "theme_color": "#1c070b",
+  "background_color": "#1c070b",
   "display": "standalone",
   "scope": "/",
   "start_url": "/",
   "orientation": "portrait-primary",
-  "categories": ["productivity", "utilities"],
+  "categories": [
+    "productivity",
+    "utilities"
+  ],
   "icons": [
     {
       "src": "/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
-    },
-    {
-      "src": "/icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png"
-    },
-    {
-      "src": "/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png"
     }
   ],
   "shortcuts": [
@@ -36,7 +29,8 @@
       "icons": [
         {
           "src": "/icon.svg",
-          "sizes": "any"
+          "sizes": "any",
+          "type": "image/svg+xml"
         }
       ]
     }

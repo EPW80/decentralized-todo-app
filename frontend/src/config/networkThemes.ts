@@ -110,12 +110,12 @@ export const networkThemes: Record<number, NetworkTheme> = {
   31337: {
     chainId: 31337,
     name: "Localhost",
-    primaryColor: "#667EEA",
-    secondaryColor: "#764BA2",
-    accentColor: "#5469D4",
-    gradient: "linear-gradient(135deg, #667EEA 0%, #764BA2 100%)",
-    glowColor: "rgba(102, 126, 234, 0.35)",
-    badgeGradient: "from-[#667EEA] to-[#764BA2]",
+    primaryColor: "#C9922E",
+    secondaryColor: "#8E4A1F",
+    accentColor: "#E2B582",
+    gradient: "linear-gradient(135deg, #C9922E 0%, #8E4A1F 100%)",
+    glowColor: "rgba(201, 146, 46, 0.35)",
+    badgeGradient: "from-[#C9922E] to-[#8E4A1F]",
   },
 };
 
@@ -123,12 +123,12 @@ export const networkThemes: Record<number, NetworkTheme> = {
 export const defaultTheme: NetworkTheme = {
   chainId: 0,
   name: "Unknown Network",
-  primaryColor: "#667EEA",
-  secondaryColor: "#764BA2",
-  accentColor: "#5469D4",
-  gradient: "linear-gradient(135deg, #667EEA 0%, #764BA2 100%)",
-  glowColor: "rgba(102, 126, 234, 0.35)",
-  badgeGradient: "from-[#667EEA] to-[#764BA2]",
+  primaryColor: "#C9922E",
+  secondaryColor: "#8E4A1F",
+  accentColor: "#E2B582",
+  gradient: "linear-gradient(135deg, #C9922E 0%, #8E4A1F 100%)",
+  glowColor: "rgba(201, 146, 46, 0.35)",
+  badgeGradient: "from-[#C9922E] to-[#8E4A1F]",
 };
 
 /**
@@ -144,7 +144,7 @@ export const getNetworkTheme = (chainId: number | null): NetworkTheme => {
  */
 export const hexToRgb = (hex: string): string => {
   const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-  if (!result) return "102, 126, 234"; // Default to primary color RGB
+  if (!result) return "201, 146, 46"; // Default to primary color RGB
 
   return `${parseInt(result[1], 16)}, ${parseInt(result[2], 16)}, ${parseInt(result[3], 16)}`;
 };

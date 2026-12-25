@@ -9,6 +9,8 @@ import ActivityChart from '../components/charts/ActivityChart';
 import NetworkActivityStats from '../components/charts/NetworkActivityStats';
 import ConfirmationProgress from '../components/transaction/ConfirmationProgress';
 import TransactionTimeline from '../components/transaction/TransactionTimeline';
+import Card from '../components/ui/Card';
+import PageTitle from '../components/ui/PageTitle';
 import type { TransactionStage } from '../types/transaction';
 
 function getRequiredConfirmations(chainId: number | null): number {
@@ -95,93 +97,103 @@ const WalletAnalytics: React.FC = () => {
       }
     }
 
-    const points: Array<{ date: string; count: number; type: 'created' | 'completed' | 'deleted' }> = [];
-    for (const [date, c] of Array.from(counts.entries()).sort(([a], [b]) => a.localeCompare(b))) {
-      if (c.created > 0) points.push({ date, count: c.created, type: 'created' });
-      if (c.completed > 0) points.push({ date, count: c.completed, type: 'completed' });
-      if (c.deleted > 0) points.push({ date, count: c.deleted, type: 'deleted' });
-    }
-    return points;
-  }, [todos]);
+  // Sample data for demo purposes
+  const [demoTransaction] = useState(() => ({
+    stage: 'confirming' as TransactionStage,
+    confirmations: 8,
+    requiredConfirmations: 12,
+    blockNumber: 12345678,
+    events: [
+      { stage: 'initiated' as TransactionStage, timestamp: Date.now() - 300000, message: 'Approved in the wallet' },
+      { stage: 'pending' as TransactionStage, timestamp: Date.now() - 240000, message: 'Submitted to the network' },
+      {
+        stage: 'confirming' as TransactionStage,
+        timestamp: Date.now() - 180000,
+        message: '8 of 12 confirmations',
+        blockNumber: 12345678,
+      },
+    ],
+  }));
 
   const requiredConfirmations = getRequiredConfirmations(chainId);
   const stage: TransactionStage = receipt?.failed ? 'failed'
     : receipt && receipt.confirmations >= requiredConfirmations ? 'confirmed' : 'confirming';
 
+  // The hook reloads every few seconds; keep the last reading on screen meanwhile.
+  const hasGasPrice = isConnected && gasData.lastUpdated > 0;
+
   return (
-    <div className="container mx-auto px-4 py-8 max-w-7xl">
-      {/* Page Header */}
-      <div className="mb-8">
-        <h1 className="text-4xl font-bold text-gray-900 dark:text-white mb-2">
-          Analytics Dashboard
-        </h1>
-        <p className="text-gray-600 dark:text-gray-400">
-          Network fees and task activity on the connected chain
-        </p>
-      </div>
+    <>
+      <PageTitle title="Analytics">
+        Block and fee readings come from the network your wallet is on. Panels marked "Sample data" are
+        illustrations, not your history.
+      </PageTitle>
 
-      {!isConnected && (
-        <div className="glass-layer-2 rounded-2xl p-8 text-center mb-8">
-          <svg className="w-16 h-16 mx-auto mb-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-          </svg>
-          <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">
-            Connect Your Wallet
-          </h2>
-          <p className="text-gray-600 dark:text-gray-400">
-            Connect your wallet to view real-time analytics and network data
-          </p>
-        </div>
-      )}
-
-      {/* Gas Price Section */}
-      <div className="mb-8">
-        <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-4">Gas Prices</h2>
-        <div className="mb-4">
-          {gasData.loading ? 'Loading fees…' : gasData.error ? 'Gas price unavailable' :
-            <GasPriceIndicator gasPriceGwei={gasData.current} />}
-        </div>
-        <GasTrendChart blocks={24} />
-      </div>
-
-      {/* Network & Activity Section */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
-        {/* Network Stats */}
-        <div>
-          <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-4">
-            Network Activity
-          </h2>
-          <NetworkActivityStats />
-        </div>
-
-        {/* Activity Chart */}
-        <div>
-          <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-4">
-            Todo Activity
-          </h2>
-          {error ? <p>Task activity unavailable</p> : <ActivityChart data={activityData} days={7} />}
-        </div>
-      </div>
-
-      {isConnected && !error && (
-        <section className="glass-layer-2 rounded-2xl p-6">
-          <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-4">
-            Latest task creation
-          </h2>
-          {latestTodo && receipt ? (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <ConfirmationProgress stage={stage} confirmations={receipt.confirmations}
-                requiredConfirmations={requiredConfirmations} blockNumber={receipt.blockNumber} />
-              <TransactionTimeline chainId={latestTodo.chainId} currentStage={stage} events={[{
-                stage, txHash: hash, blockNumber: receipt.blockNumber,
-                timestamp: new Date(latestTodo.blockchainCreatedAt).getTime(),
-                message: `Task #${latestTodo.blockchainId} creation`,
-              }]} />
+      <div className="sheet flex-1">
+        <div className="wrap space-y-14 py-12 lg:py-16">
+          <section>
+            <h2 className="double-rule mb-7 pt-5 text-3xl">Network</h2>
+            <div className="grid gap-6 lg:grid-cols-2">
+              {hasGasPrice ? (
+                <GasPriceIndicator gasPriceGwei={gasData.current} variant="detailed" />
+              ) : (
+                <Card title="Gas price now">
+                  <p className="text-ink-muted">
+                    {!isConnected
+                      ? 'Connect your wallet to read the current fee.'
+                      : gasData.error
+                        ? 'The network did not return a fee. It will be asked again shortly.'
+                        : 'Reading the current fee...'}
+                  </p>
+                </Card>
+              )}
+              <NetworkActivityStats />
             </div>
-          ) : <p>{latestTodo ? 'Transaction receipt unavailable' : 'No task creation to display'}</p>}
-        </section>
-      )}
-    </div>
+          </section>
+
+          <section>
+            <h2 className="double-rule mb-7 pt-5 text-3xl">Trends</h2>
+            <div className="grid gap-6 lg:grid-cols-2">
+              <GasTrendChart hours={24} />
+              <ActivityChart data={sampleActivityData} days={7} sample />
+            </div>
+          </section>
+
+          <section>
+            <h2 className="double-rule mb-7 pt-5 text-3xl">Security &amp; trust</h2>
+            <div className="grid gap-6 lg:grid-cols-2">
+              <TrustScore
+                address={address ?? undefined}
+                transactionCount={42}
+                confirmations={10}
+                requiredConfirmations={12}
+                variant="detailed"
+                sample
+              />
+              <ValidationBadge variant="detailed" />
+            </div>
+          </section>
+
+          <section>
+            <h2 className="double-rule mb-7 pt-5 text-3xl">Transaction tracking</h2>
+            <div className="grid gap-6 lg:grid-cols-2">
+              <Card title="Confirmation progress" sample>
+                <ConfirmationProgress
+                  stage={demoTransaction.stage}
+                  confirmations={demoTransaction.confirmations}
+                  requiredConfirmations={demoTransaction.requiredConfirmations}
+                  blockNumber={demoTransaction.blockNumber}
+                  showDetails={true}
+                />
+              </Card>
+              <Card title="Transaction timeline" sample>
+                <TransactionTimeline chainId={chainId} events={demoTransaction.events} currentStage={demoTransaction.stage} />
+              </Card>
+            </div>
+          </section>
+        </div>
+      </div>
+    </>
   );
 };
 

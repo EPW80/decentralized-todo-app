@@ -20,18 +20,6 @@ vi.mock('../../services/api', () => ({
   },
 }));
 
-// Mock patterns
-vi.mock('../../components/patterns', () => ({
-  HexagonPattern: () => <div data-testid="hexagon-pattern" />,
-  DigitalGrid: () => <div data-testid="digital-grid" />,
-  ChainLinkPattern: () => <div data-testid="chain-link-pattern" />,
-}));
-
-// Mock glass components
-vi.mock('../../components/glass', () => ({
-  GlassCard: ({ children }: { children: React.ReactNode }) => <div data-testid="glass-card">{children}</div>,
-}));
-
 // Mock useNetworkTheme
 vi.mock('../../hooks/useNetworkTheme', () => ({
   useNetworkTheme: () => ({

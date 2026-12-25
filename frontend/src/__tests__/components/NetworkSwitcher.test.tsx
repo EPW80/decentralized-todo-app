@@ -3,11 +3,6 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import NetworkSwitcher from '../../components/NetworkSwitcher';
 import * as Web3Context from '../../contexts/Web3Context';
 
-// Mock the pattern components
-vi.mock('../../components/patterns', () => ({
-  HexagonPattern: () => <div data-testid="hexagon-pattern" />,
-}));
-
 // Mock the Web3Context
 vi.mock('../../contexts/Web3Context', () => ({
   useWeb3: vi.fn(),
