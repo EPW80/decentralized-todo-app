@@ -1,5 +1,6 @@
 import React from 'react';
 import { useNetworkTheme } from '../../hooks/useNetworkTheme';
+import { getExplorerTxUrl } from '../../config/chains';
 import type { TransactionStage } from '../../types/transaction';
 import { getStageLabel, getStageColor, getStageIcon } from '../../types/transaction';
 
@@ -14,12 +15,52 @@ interface TimelineEvent {
 interface TransactionTimelineProps {
   events: TimelineEvent[];
   currentStage: TransactionStage;
+  /** Chain the transaction was sent on; selects the block explorer */
+  chainId: number | null;
   compact?: boolean;
 }
+
+interface TransactionHashProps {
+  chainId: number | null;
+  txHash: string;
+  color: string;
+}
+
+// Links to the chain's block explorer, or shows plain text if it has none
+const TransactionHash: React.FC<TransactionHashProps> = ({ chainId, txHash, color }) => {
+  const explorerTxUrl = getExplorerTxUrl(chainId, txHash);
+  const className = 'text-xs font-medium flex items-center gap-1 px-2 py-1 rounded-lg';
+  const style = { backgroundColor: `${color}20`, color };
+  const shortHash = (
+    <span className="font-mono">
+      {txHash.substring(0, 6)}...{txHash.substring(txHash.length - 4)}
+    </span>
+  );
+
+  if (!explorerTxUrl) {
+    return <span className={className} style={style}>{shortHash}</span>;
+  }
+
+  return (
+    <a
+      href={explorerTxUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={`${className} transition-colors hover:underline`}
+      style={style}
+    >
+      <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+      </svg>
+      {shortHash}
+    </a>
+  );
+};
 
 const TransactionTimeline: React.FC<TransactionTimelineProps> = ({
   events,
   currentStage,
+  chainId,
   compact = false,
 }) => {
   const networkTheme = useNetworkTheme();
@@ -147,23 +188,7 @@ const TransactionTimeline: React.FC<TransactionTimelineProps> = ({
                 {(event.txHash || event.blockNumber) && (
                   <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-gray-200">
                     {event.txHash && (
-                      <a
-                        href={`https://etherscan.io/tx/${event.txHash}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-xs font-medium flex items-center gap-1 px-2 py-1 rounded-lg transition-colors hover:underline"
-                        style={{
-                          backgroundColor: `${stageColor}20`,
-                          color: stageColor,
-                        }}
-                      >
-                        <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-                        </svg>
-                        <span className="font-mono">
-                          {event.txHash.substring(0, 6)}...{event.txHash.substring(event.txHash.length - 4)}
-                        </span>
-                      </a>
+                      <TransactionHash chainId={chainId} txHash={event.txHash} color={stageColor} />
                     )}
                     {event.blockNumber && (
                       <span
