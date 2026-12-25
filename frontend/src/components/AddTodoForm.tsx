@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useWeb3 } from '../contexts/Web3Context';
 import { blockchainService } from '../services/blockchain';
 import { apiService } from '../services/api';
@@ -10,6 +10,15 @@ interface AddTodoFormProps {
   onTodoCreated: () => void;
 }
 
+/**
+ * Parse a YYYY-MM-DD date input value as local end-of-day (23:59:59)
+ * so today's date stays in the future on-chain and renders on the same calendar day.
+ */
+function parseLocalEndOfDay(dateStr: string): Date {
+  const [year, month, day] = dateStr.split('-').map(Number);
+  return new Date(year, month - 1, day, 23, 59, 59, 999);
+}
+
 const AddTodoForm: React.FC<AddTodoFormProps> = ({ onTodoCreated }) => {
   const { provider, chainId } = useWeb3();
   const [description, setDescription] = useState('');
@@ -18,11 +27,18 @@ const AddTodoForm: React.FC<AddTodoFormProps> = ({ onTodoCreated }) => {
   const [creatingPhase, setCreatingPhase] = useState<'ipfs' | 'blockchain' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const successTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const networkTheme = useNetworkTheme();
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  useEffect(() => {
+    return () => {
+      if (successTimerRef.current) {
+        clearTimeout(successTimerRef.current);
+      }
+    };
+  }, []);
 
+  const submitTodo = async () => {
     if (!description.trim()) {
       setError('Please enter a task description');
       return;
@@ -47,9 +63,7 @@ const AddTodoForm: React.FC<AddTodoFormProps> = ({ onTodoCreated }) => {
         421614: 'Arbitrum Sepolia',
         11155420: 'Optimism Sepolia',
       };
-      const supportedNetworks = Object.entries(networkNames)
-        .map(([_, name]) => name)
-        .join(', ');
+      const supportedNetworks = Object.values(networkNames).join(', ');
       setError(`Unsupported network. Please switch to one of: ${supportedNetworks}`);
       return;
     }
@@ -60,40 +74,37 @@ const AddTodoForm: React.FC<AddTodoFormProps> = ({ onTodoCreated }) => {
     setSuccess(false);
 
     try {
-      // Create task on blockchain with optional due date
-      // Phase 1: IPFS upload happens inside createTask
-      // Phase 2: Blockchain transaction
-      const dueDateObj = dueDate ? new Date(dueDate) : null;
-      setCreatingPhase('blockchain');
-      const result = await blockchainService.createTask(provider, chainId, description, dueDateObj);
+      const dueDateObj = dueDate ? parseLocalEndOfDay(dueDate) : null;
+      const result = await blockchainService.createTask(
+        provider,
+        chainId,
+        description.trim(),
+        dueDateObj,
+        (phase) => setCreatingPhase(phase),
+      );
 
-      // Backend will automatically sync via event listener
-      // But we can also manually trigger sync if needed
+      // Deterministically sync the newly created task before refreshing the list
       if (result.taskId) {
-        setTimeout(async () => {
-          try {
-            await apiService.syncTodoFromBlockchain(chainId, result.taskId!);
-          } catch (syncError) {
-            console.error('Background sync error:', syncError);
-          }
-        }, 2000);
+        try {
+          await apiService.syncTodoFromBlockchain(chainId, result.taskId);
+        } catch (syncError) {
+          console.error('Post-create sync error:', syncError);
+        }
       }
 
       setSuccess(true);
       setDescription('');
       setDueDate('');
+      onTodoCreated();
 
-      // Wait for backend to process the blockchain event before refreshing
-      setTimeout(() => {
-        onTodoCreated();
-      }, 3000);
-
-      setTimeout(() => setSuccess(false), 3000);
+      if (successTimerRef.current) {
+        clearTimeout(successTimerRef.current);
+      }
+      successTimerRef.current = setTimeout(() => setSuccess(false), 3000);
     } catch (err: unknown) {
       console.error('Error creating task:', err);
       const errorMessage = err instanceof Error ? err.message : 'Failed to create task';
 
-      // Provide helpful error messages
       if (errorMessage.includes('Contract not available')) {
         setError('Contract is not deployed on this network. Please switch to a supported network.');
       } else if (errorMessage.includes('user rejected')) {
@@ -104,6 +115,20 @@ const AddTodoForm: React.FC<AddTodoFormProps> = ({ onTodoCreated }) => {
     } finally {
       setIsCreating(false);
       setCreatingPhase(null);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitTodo();
+  };
+
+  const handleTextareaKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      if (!isCreating && description.trim()) {
+        e.currentTarget.form?.requestSubmit();
+      }
     }
   };
 
@@ -148,9 +173,11 @@ const AddTodoForm: React.FC<AddTodoFormProps> = ({ onTodoCreated }) => {
           <div className="relative group">
             <textarea
               id="todo-description"
+              autoFocus={new URLSearchParams(window.location.search).get('action') === 'new'}
               name="description"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
+              onKeyDown={handleTextareaKeyDown}
               placeholder="What needs to be done? ✨"
               className="w-full px-5 py-4 border-2 rounded-xl focus:ring-4 transition-all duration-300 resize-none text-gray-700 placeholder-gray-400 shadow-sm hover:shadow-md focus:shadow-lg bg-white/90 backdrop-blur-sm"
               style={{
@@ -195,7 +222,13 @@ const AddTodoForm: React.FC<AddTodoFormProps> = ({ onTodoCreated }) => {
               id="due-date"
               value={dueDate}
               onChange={(e) => setDueDate(e.target.value)}
-              min={new Date().toISOString().split('T')[0]}
+              min={(() => {
+                const now = new Date();
+                const y = now.getFullYear();
+                const m = String(now.getMonth() + 1).padStart(2, '0');
+                const d = String(now.getDate()).padStart(2, '0');
+                return `${y}-${m}-${d}`;
+              })()}
               className="w-full px-5 py-3.5 border-2 rounded-xl focus:ring-4 transition-all duration-300 text-gray-700 shadow-sm hover:shadow-md focus:shadow-lg bg-white/90 backdrop-blur-sm"
               style={{
                 borderColor: `${networkTheme.primaryColor}33`,
@@ -209,7 +242,7 @@ const AddTodoForm: React.FC<AddTodoFormProps> = ({ onTodoCreated }) => {
               <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" style={{ color: networkTheme.primaryColor }}>
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
-              Task will be due on {new Date(dueDate).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+              Task will be due on {parseLocalEndOfDay(dueDate).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
             </p>
           )}
         </div>

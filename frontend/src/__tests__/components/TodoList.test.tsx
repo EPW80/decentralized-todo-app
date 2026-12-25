@@ -107,7 +107,12 @@ describe('TodoList Component', () => {
         expect(screen.getByText('Test todo 2')).toBeInTheDocument();
       });
 
-      expect(apiService.apiService.getTodosByAddress).toHaveBeenCalledWith('0x123', true, false);
+      expect(apiService.apiService.getTodosByAddress).toHaveBeenCalledWith(
+        '0x123',
+        true,
+        false,
+        { chainId: 31337, search: undefined, dueFilter: undefined, sort: undefined },
+      );
     });
 
     it('should display loading state', async () => {
@@ -127,6 +132,33 @@ describe('TodoList Component', () => {
         expect(screen.queryByText(/loading your tasks from the blockchain/i)).not.toBeInTheDocument();
       });
     });
+  });
+
+  it('resyncs by owner in one request and reports partial results', async () => {
+    vi.mocked(apiService.apiService.syncTodosBatchFromBlockchain).mockResolvedValue({
+      success: true, data: [], skipped: 2,
+    });
+    render(<TodoList />);
+    await screen.findByText('Test todo 1');
+    await userEvent.click(screen.getByRole('button', { name: /resync/i }));
+    expect(apiService.apiService.syncTodosBatchFromBlockchain).toHaveBeenCalledWith(31337);
+    expect(await screen.findByText(/could not sync 2 tasks/i)).toBeInTheDocument();
+  });
+
+  it('ignores a slow response from the previous network', async () => {
+    let resolve!: (response: {success: boolean, data: typeof mockTodos}) => void;
+    const pending = new Promise<{success: boolean, data: typeof mockTodos}>(done => { resolve = done; });
+    vi.mocked(apiService.apiService.getTodosByAddress)
+      .mockReturnValueOnce(pending)
+      .mockResolvedValueOnce({success: true, data: []});
+    const {rerender} = render(<TodoList />);
+    vi.mocked(Web3Context.useWeb3).mockReturnValue({...Web3Context.useWeb3(), chainId: 11155111});
+    rerender(<TodoList />);
+    await screen.findByText(/ready to start/i);
+    resolve({success: true, data: mockTodos});
+    await pending;
+    expect(screen.queryByText('Test todo 1')).not.toBeInTheDocument();
+    expect(apiService.apiService.getUserStats).toHaveBeenLastCalledWith('0x123', 11155111);
   });
 
   describe('Filtering', () => {
@@ -460,8 +492,13 @@ describe('TodoList Component', () => {
       await userEvent.click(refreshBtn);
 
       await waitFor(() => {
-        expect(apiService.apiService.getTodosByAddress).toHaveBeenCalledWith('0x123', true, false);
-        expect(apiService.apiService.getUserStats).toHaveBeenCalledWith('0x123');
+        expect(apiService.apiService.getTodosByAddress).toHaveBeenCalledWith(
+          '0x123',
+          true,
+          false,
+          { chainId: 31337, search: undefined, dueFilter: undefined, sort: undefined },
+        );
+        expect(apiService.apiService.getUserStats).toHaveBeenCalledWith('0x123', 31337);
       });
     });
   });
@@ -535,6 +572,26 @@ describe('TodoList Component', () => {
 
       await waitFor(() => {
         expect(screen.getByText(/no completed tasks yet/i)).toBeInTheDocument();
+      });
+    });
+
+    it('should fetch deleted todos when Trash filter is clicked', async () => {
+      render(<TodoList />);
+
+      await waitFor(() => {
+        expect(screen.getByText('Test todo 1')).toBeInTheDocument();
+      });
+
+      const trashBtn = screen.getByRole('button', { name: /trash/i });
+      await userEvent.click(trashBtn);
+
+      await waitFor(() => {
+        expect(apiService.apiService.getTodosByAddress).toHaveBeenCalledWith(
+          '0x123',
+          true,
+          true,
+          { chainId: 31337, search: undefined, dueFilter: undefined, sort: undefined },
+        );
       });
     });
   });

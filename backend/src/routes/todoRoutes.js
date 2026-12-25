@@ -5,8 +5,8 @@ const {
   verifyTodo,
   getUserStats,
   syncTodoFromBlockchain,
+  syncTodosBatchFromBlockchain,
   restoreTodo,
-  updateTodo,
 } = require("../controllers/todoController");
 const {
   validateAddress,
@@ -15,6 +15,7 @@ const {
 } = require("../middleware/auth");
 const {
   validateSyncRequest,
+  validateBatchSyncRequest,
   validateRestoreRequest,
   validateTodoQuery,
 } = require("../middleware/validation");
@@ -55,18 +56,19 @@ router.get(
   verifyJWT,
   ensureOwnership,
   validateAddress,
+  validateTodoQuery,
   getUserStats,
 );
 
-// Get specific todo by MongoDB ID (protected)
+// Get specific todo by MongoDB ID (protected + owner verified in controller)
 // GET /api/todos/todo/:id
 router.get("/todo/:id", verifyJWT, getTodoById);
 
-// Verify todo against blockchain (protected, expensive operation - strict rate limit)
+// Verify todo against blockchain (protected + owner verified, strict rate limit)
 // GET /api/todos/verify/:id
 router.get("/verify/:id", verifyJWT, strictLimiter, verifyTodo);
 
-// Manually sync a todo from blockchain (protected, expensive operation - strict rate limit)
+// Manually sync a todo from blockchain (protected + owner verified, strict rate limit)
 // POST /api/todos/sync
 // Body: { chainId, blockchainId }
 router.post(
@@ -77,7 +79,18 @@ router.post(
   syncTodoFromBlockchain,
 );
 
-// Restore a deleted todo (protected, expensive operation - strict rate limit)
+// Batch sync todos for the authenticated user from blockchain
+// POST /api/todos/sync-batch
+// Body: { chainId, blockchainIds? }
+router.post(
+  "/sync-batch",
+  verifyJWT,
+  strictLimiter,
+  validateBatchSyncRequest,
+  syncTodosBatchFromBlockchain,
+);
+
+// Restore a deleted todo (protected + owner verified, strict rate limit)
 // POST /api/todos/restore
 // Body: { id }
 router.post(
@@ -87,10 +100,5 @@ router.post(
   validateRestoreRequest,
   restoreTodo,
 );
-
-// Update a todo's description (protected)
-// PUT /api/todos/:id
-// Body: { description }
-router.put("/:id", verifyJWT, updateTodo);
 
 module.exports = router;

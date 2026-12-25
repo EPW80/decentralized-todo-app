@@ -180,6 +180,8 @@ todoSchema.statics.findByOwnerWithFilters = function (
   };
 
   // Apply completed filter
+const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
   if (filters.includeCompleted === false) {
     query.completed = false;
   }
@@ -188,16 +190,22 @@ todoSchema.statics.findByOwnerWithFilters = function (
   if (!filters.includeDeleted) {
     query.deleted = false;
   }
+  if (filters.chainId !== undefined && filters.chainId !== null) {
+    query.chainId = Number(filters.chainId);
+  }
 
-  // Apply search filter
+
+  // Apply escaped search filter to prevent ReDoS / regex injection
   if (filters.search) {
-    query.description = { $regex: filters.search, $options: "i" };
+    query.description = { $regex: escapeRegex(filters.search), $options: "i" };
   }
 
   // Apply due date filter
   if (filters.dueFilter && filters.dueFilter !== "all") {
     const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const today = filters.dueStart
+      ? new Date(filters.dueStart)
+      : new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const tomorrow = new Date(today);
     tomorrow.setDate(tomorrow.getDate() + 1);
     const weekEnd = new Date(today);
@@ -209,10 +217,16 @@ todoSchema.statics.findByOwnerWithFilters = function (
         query.completed = false;
         break;
       case "today":
-        query.dueDate = { $gte: today, $lt: tomorrow };
+        query.dueDate = {
+          $gte: today,
+          $lt: filters.dueEnd ? new Date(filters.dueEnd) : tomorrow,
+        };
         break;
       case "week":
-        query.dueDate = { $gte: today, $lt: weekEnd };
+        query.dueDate = {
+          $gte: today,
+          $lt: filters.dueEnd ? new Date(filters.dueEnd) : weekEnd,
+        };
         break;
     }
   }

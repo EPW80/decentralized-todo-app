@@ -326,14 +326,14 @@ describe('Todo Model', () => {
       );
     });
 
-    it('should apply search filter as regex', () => {
+    it('should apply search filter as escaped regex', () => {
       Todo.findByOwnerWithFilters('0x1234567890123456789012345678901234567890', {
-        search: 'test query',
+        search: 'buy [milk].*?',
       });
 
       expect(mockFind).toHaveBeenCalledWith(
         expect.objectContaining({
-          description: { $regex: 'test query', $options: 'i' },
+          description: { $regex: 'buy \\[milk\\]\\.\\*\\?', $options: 'i' },
         })
       );
     });
@@ -352,6 +352,16 @@ describe('Todo Model', () => {
 
     it('should apply today dueFilter', () => {
       Todo.findByOwnerWithFilters('0x1234567890123456789012345678901234567890', {
+    it('should filter by chainId when provided', () => {
+      Todo.findByOwnerWithFilters('0x1234567890123456789012345678901234567890', {
+        chainId: 11155111,
+      });
+
+      expect(mockFind).toHaveBeenCalledWith(
+        expect.objectContaining({ chainId: 11155111 })
+      );
+    });
+
         dueFilter: 'today',
       });
 

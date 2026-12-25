@@ -32,7 +32,8 @@ describe('Todo Controller', () => {
     req = {
       params: {},
       query: {},
-      body: {}
+      body: {},
+      userAddress: '0x123'
     };
     res = {
       json: jest.fn().mockReturnThis(),
@@ -106,7 +107,7 @@ describe('Todo Controller', () => {
   describe('getTodoById', () => {
     it('should return a todo by ID', async () => {
       req.params.id = '507f1f77bcf86cd799439011';
-      const mockTodo = { _id: '507f1f77bcf86cd799439011', description: 'Test' };
+      const mockTodo = { _id: '507f1f77bcf86cd799439011', owner: '0x123', description: 'Test' };
       Todo.findById.mockResolvedValue(mockTodo);
 
       await todoController.getTodoById(req, res, next);
@@ -116,6 +117,15 @@ describe('Todo Controller', () => {
         success: true,
         data: mockTodo
       });
+    });
+
+    it('should return 403 when todo belongs to another user', async () => {
+      req.params.id = '507f1f77bcf86cd799439011';
+      Todo.findById.mockResolvedValue({ _id: '507f1f77bcf86cd799439011', owner: '0x999' });
+
+      await todoController.getTodoById(req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(403);
     });
 
     it('should return 404 when todo not found', async () => {
@@ -229,7 +239,7 @@ describe('Todo Controller', () => {
 
     it('should return 500 when blockchain network not available', async () => {
       req.params.id = '507f1f77bcf86cd799439011';
-      const mockTodo = { chainId: 31337, blockchainId: '1' };
+      const mockTodo = { chainId: 31337, blockchainId: '1', owner: '0x123' };
       Todo.findById.mockResolvedValue(mockTodo);
       blockchainService.getContract.mockReturnValue(null);
 
@@ -246,7 +256,8 @@ describe('Todo Controller', () => {
       req.params.id = '507f1f77bcf86cd799439011';
       const mockTodo = {
         chainId: 31337,
-        blockchainId: '1'
+        blockchainId: '1',
+        owner: '0x123'
       };
       const mockContract = {
         getTask: jest.fn().mockRejectedValue(new Error('Task not found'))
@@ -264,6 +275,15 @@ describe('Todo Controller', () => {
           error: 'Task not found on blockchain or has been deleted'
         }
       });
+    });
+
+    it('should return 403 when verifying another user todo', async () => {
+      req.params.id = '507f1f77bcf86cd799439011';
+      Todo.findById.mockResolvedValue({ chainId: 31337, blockchainId: '1', owner: '0x999' });
+
+      await todoController.verifyTodo(req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(403);
     });
 
     it('should handle general errors', async () => {
@@ -379,6 +399,7 @@ describe('Todo Controller', () => {
         getTask: jest.fn().mockResolvedValue(mockTask)
       };
       const mockTodo = {
+        owner: '0x123',
         description: 'Old description',
         save: jest.fn().mockResolvedValue(true)
       };
@@ -446,6 +467,18 @@ describe('Todo Controller', () => {
       });
     });
 
+    it('should return 403 when syncing another user task', async () => {
+      req.body = { chainId: 31337, blockchainId: '1' };
+      const mockContract = {
+        getTask: jest.fn().mockResolvedValue({ owner: '0x999', description: 'Other' })
+      };
+      blockchainService.getContract.mockReturnValue(mockContract);
+
+      await todoController.syncTodoFromBlockchain(req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(403);
+    });
+
     it('should handle other errors', async () => {
       req.body = { chainId: 31337, blockchainId: '1' };
       const mockContract = {
@@ -464,10 +497,14 @@ describe('Todo Controller', () => {
       req.body = { id: '507f1f77bcf86cd799439011' };
       const mockTodo = {
         _id: '507f1f77bcf86cd799439011',
+        owner: '0x123',
         deleted: true,
         markAsRestored: jest.fn().mockResolvedValue(true)
       };
       Todo.findById.mockResolvedValue(mockTodo);
+      blockchainService.getContract.mockReturnValue({
+        getTask: jest.fn().mockResolvedValue({ owner: '0x123', deleted: false }),
+      });
 
       await todoController.restoreTodo(req, res, next);
 
@@ -478,6 +515,19 @@ describe('Todo Controller', () => {
         message: 'Todo restored successfully',
         data: mockTodo
       });
+    });
+
+    it('should return 403 when restoring another user todo', async () => {
+      req.body = { id: '507f1f77bcf86cd799439011' };
+      Todo.findById.mockResolvedValue({
+        _id: '507f1f77bcf86cd799439011',
+        owner: '0x999',
+        deleted: true,
+      });
+
+      await todoController.restoreTodo(req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(403);
     });
 
     it('should return 400 when ID is missing', async () => {
@@ -509,9 +559,13 @@ describe('Todo Controller', () => {
       req.body = { id: '507f1f77bcf86cd799439011' };
       const mockTodo = {
         _id: '507f1f77bcf86cd799439011',
+        owner: '0x123',
         deleted: false
       };
       Todo.findById.mockResolvedValue(mockTodo);
+      blockchainService.getContract.mockReturnValue({
+        getTask: jest.fn().mockResolvedValue({ owner: '0x123', deleted: false }),
+      });
 
       await todoController.restoreTodo(req, res, next);
 

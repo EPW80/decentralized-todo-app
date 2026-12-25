@@ -10,8 +10,8 @@ jest.mock('../../../src/controllers/todoController', () => ({
   verifyTodo: jest.fn(),
   getUserStats: jest.fn(),
   syncTodoFromBlockchain: jest.fn(),
+  syncTodosBatchFromBlockchain: jest.fn(),
   restoreTodo: jest.fn(),
-  updateTodo: jest.fn(),
 }));
 jest.mock('../../../src/utils/logger', () => ({
   error: jest.fn(),
@@ -44,6 +44,14 @@ describe('Todo Routes Integration Tests', () => {
   });
 
   describe('GET /api/todos/:address', () => {
+    it.each(['chainId=1&chainId=2', 'sort=alpha&sort=oldest', 'dueStart=bad', 'dueFilter=other'])(
+      'rejects invalid filter %s', async (query) => {
+        await request(app).get(`/api/todos/${testAddress}?${query}`)
+          .set('Authorization', `Bearer ${token}`).expect(400);
+        expect(todoController.getTodosByAddress).not.toHaveBeenCalled();
+      },
+    );
+
     it('should require JWT authentication', async () => {
       await request(app)
         .get(`/api/todos/${testAddress}`)
@@ -132,6 +140,29 @@ describe('Todo Routes Integration Tests', () => {
         .expect(200);
 
       expect(todoController.getTodoById).toHaveBeenCalled();
+    });
+  });
+
+  describe('POST /api/todos/sync-batch', () => {
+    it('should require JWT authentication', async () => {
+      await request(app)
+        .post('/api/todos/sync-batch')
+        .send({ chainId: 31337 })
+        .expect(401);
+    });
+
+    it('should call syncTodosBatchFromBlockchain with valid payload', async () => {
+      todoController.syncTodosBatchFromBlockchain.mockImplementation((req, res) => {
+        res.json({ success: true, data: [] });
+      });
+
+      await request(app)
+        .post('/api/todos/sync-batch')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ chainId: 31337, blockchainIds: ['1', '2'] })
+        .expect(200);
+
+      expect(todoController.syncTodosBatchFromBlockchain).toHaveBeenCalled();
     });
   });
 
@@ -236,10 +267,4 @@ describe('Todo Routes Integration Tests', () => {
     });
   });
 
-  describe('optionalAuth middleware behavior', () => {
-    it('should allow requests without token', async () => {
-      // This route doesn't exist but would test the middleware
-      // The optionalAuth middleware is tested indirectly through the routes
-    });
-  });
 });

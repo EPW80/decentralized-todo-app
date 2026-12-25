@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import AddTodoForm from '../../components/AddTodoForm';
 import * as Web3Context from '../../contexts/Web3Context';
 
@@ -176,7 +176,7 @@ describe('AddTodoForm Component', () => {
     fireEvent.click(submitButton);
 
     // Wait for the promise to resolve
-    await vi.runAllTimersAsync();
+    await act(async () => { await vi.runAllTimersAsync(); });
 
     expect(input.value).toBe('');
     
@@ -194,10 +194,22 @@ describe('AddTodoForm Component', () => {
     fireEvent.click(submitButton);
 
     // Wait for the promise to resolve
-    await vi.runAllTimersAsync();
+    await act(async () => { await vi.runAllTimersAsync(); });
 
     expect(mockOnTodoCreated).toHaveBeenCalled();
     vi.useRealTimers();
+  });
+
+  it('submits local end-of-day on Enter and preserves Shift+Enter', async () => {
+    renderForm();
+    const input = screen.getByPlaceholderText(/what needs to be done/i);
+    fireEvent.change(input, {target: {value: 'Scheduled task'}});
+    fireEvent.change(screen.getByLabelText(/due date/i), {target: {value: '2099-01-02'}});
+    fireEvent.keyDown(input, {key: 'Enter', shiftKey: true});
+    expect(mockCreateTask).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, {key: 'Enter'});
+    await waitFor(() => expect(mockOnTodoCreated).toHaveBeenCalledTimes(1));
+    expect(mockCreateTask.mock.calls[0][3]).toEqual(new Date(2099, 0, 2, 23, 59, 59, 999));
   });
 
   it('shows loading state during submission', async () => {
@@ -212,9 +224,29 @@ describe('AddTodoForm Component', () => {
     fireEvent.click(submitButton);
 
     await waitFor(() => {
-      expect(screen.getByText(/confirming on blockchain/i)).toBeInTheDocument();
+      expect(screen.getByText(/storing description/i)).toBeInTheDocument();
     });
     expect(submitButton).toBeDisabled();
+  });
+
+  it('transitions through ipfs and blockchain phases when callback is invoked', async () => {
+    mockCreateTask.mockImplementation(async (_provider, _chainId, _desc, _due, onPhase) => {
+      onPhase?.('ipfs');
+      onPhase?.('blockchain');
+      return { taskId: '1', transactionHash: '0xabc123' };
+    });
+
+    renderForm();
+
+    const input = screen.getByPlaceholderText(/what needs to be done/i);
+    fireEvent.change(input, { target: { value: 'Buy groceries' } });
+
+    const submitButton = screen.getByRole('button', { name: /add task to blockchain/i });
+    fireEvent.click(submitButton);
+
+    await waitFor(() => {
+      expect(mockOnTodoCreated).toHaveBeenCalled();
+    });
   });
 
   it('displays error message when task creation fails', async () => {
@@ -257,7 +289,7 @@ describe('AddTodoForm Component', () => {
     vi.useFakeTimers();
     fireEvent.click(submitButton);
 
-    await vi.runAllTimersAsync();
+    await act(async () => { await vi.runAllTimersAsync(); });
     expect(mockOnTodoCreated).toHaveBeenCalled();
     vi.useRealTimers();
   });
