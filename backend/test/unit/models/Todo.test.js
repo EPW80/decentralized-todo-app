@@ -338,6 +338,16 @@ describe('Todo Model', () => {
       );
     });
 
+    it('should filter by chainId when provided', () => {
+      Todo.findByOwnerWithFilters('0x1234567890123456789012345678901234567890', {
+        chainId: 11155111,
+      });
+
+      expect(mockFind).toHaveBeenCalledWith(
+        expect.objectContaining({ chainId: 11155111 })
+      );
+    });
+
     it('should apply overdue dueFilter', () => {
       Todo.findByOwnerWithFilters('0x1234567890123456789012345678901234567890', {
         dueFilter: 'overdue',
@@ -352,16 +362,6 @@ describe('Todo Model', () => {
 
     it('should apply today dueFilter', () => {
       Todo.findByOwnerWithFilters('0x1234567890123456789012345678901234567890', {
-    it('should filter by chainId when provided', () => {
-      Todo.findByOwnerWithFilters('0x1234567890123456789012345678901234567890', {
-        chainId: 11155111,
-      });
-
-      expect(mockFind).toHaveBeenCalledWith(
-        expect.objectContaining({ chainId: 11155111 })
-      );
-    });
-
         dueFilter: 'today',
       });
 
