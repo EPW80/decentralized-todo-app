@@ -4,6 +4,7 @@ import TodoItem from '../../components/TodoItem';
 import type { Todo } from '../../types/todo';
 
 // Mock useWeb3 hook
+const mockSwitchNetwork = vi.fn();
 vi.mock('../../contexts/Web3Context', () => ({
   useWeb3: () => ({
     address: '0x1234567890123456789012345678901234567890',
@@ -13,18 +14,27 @@ vi.mock('../../contexts/Web3Context', () => ({
     error: null,
     connect: vi.fn(),
     disconnect: vi.fn(),
-    switchNetwork: vi.fn(),
+    switchNetwork: mockSwitchNetwork,
     provider: { getSigner: vi.fn() },
   }),
   Web3Provider: ({ children }: any) => children,
 }));
 
+// Mock API service
+vi.mock('../../services/api', () => ({
+  apiService: {
+    syncTodoFromBlockchain: vi.fn().mockResolvedValue({ success: true }),
+  },
+}));
+
 // Mock blockchain service
 const mockCompleteTask = vi.fn();
 const mockDeleteTask = vi.fn();
+const mockRestoreTask = vi.fn();
 vi.mock('../../services/blockchain', () => ({
   blockchainService: {
     completeTask: (...args: any[]) => mockCompleteTask(...args),
+    restoreTask: (...args: any[]) => mockRestoreTask(...args),
     deleteTask: (...args: any[]) => mockDeleteTask(...args),
   },
 }));
@@ -274,11 +284,27 @@ describe('TodoItem Component', () => {
     expect(description).toHaveClass('line-through');
   });
 
-  it('shows warning when on different network', () => {
+  it('shows quick-switch button and blocks wrong-network mutation when on different network', async () => {
     const differentNetworkTodo = { ...mockTodo, chainId: 11155111 };
     renderTodoItem(differentNetworkTodo);
 
-    expect(screen.getByText(/wrong network/i)).toBeInTheDocument();
+    const switchBtn = screen.getByRole('button', { name: /switch to/i });
+    expect(switchBtn).toBeInTheDocument();
+
+    fireEvent.click(switchBtn);
+    expect(mockSwitchNetwork).toHaveBeenCalledWith(11155111);
+
+    const checkbox = screen.getByRole('checkbox');
+    fireEvent.click(checkbox);
+    expect(mockCompleteTask).not.toHaveBeenCalled();
+  });
+
+  it('allows restoring a trashed item and blocks completing it', async () => {
+    renderTodoItem({...mockTodo, deleted: true});
+    expect(screen.getByRole('checkbox')).toBeDisabled();
+    fireEvent.click(screen.getByTitle('Restore task'));
+    await waitFor(() => expect(mockOnTodoUpdated).toHaveBeenCalled());
+    expect(mockRestoreTask).toHaveBeenCalledWith(expect.anything(), 1, '123');
   });
 
   it('displays transaction link', () => {

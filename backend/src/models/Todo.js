@@ -110,16 +110,6 @@ todoSchema.index({ syncStatus: 1, lastSyncedAt: 1 });
 // Sparse index for IPFS-backed tasks
 todoSchema.index({ ipfsCid: 1 }, { sparse: true });
 
-// TTL index to automatically delete error status documents after 24 hours
-// This prevents the database from accumulating stale error records
-todoSchema.index(
-  { lastSyncedAt: 1 },
-  {
-    expireAfterSeconds: 86400, // 24 hours
-    partialFilterExpression: { syncStatus: "error" },
-  },
-);
-
 // Instance methods
 todoSchema.methods.markAsCompleted = function (blockchainCompletedAt) {
   this.completed = true;
@@ -128,9 +118,9 @@ todoSchema.methods.markAsCompleted = function (blockchainCompletedAt) {
   return this.save();
 };
 
-todoSchema.methods.markAsDeleted = function () {
+todoSchema.methods.markAsDeleted = function (deletedAt = new Date()) {
   this.deleted = true;
-  this.deletedAt = new Date();
+  this.deletedAt = deletedAt;
   this.lastSyncedAt = new Date();
   return this.save();
 };
@@ -138,7 +128,6 @@ todoSchema.methods.markAsDeleted = function () {
 todoSchema.methods.markAsRestored = function () {
   this.deleted = false;
   this.deletedAt = null;
-  this.syncStatus = "synced";
   this.lastSyncedAt = new Date();
   return this.save();
 };
@@ -147,6 +136,26 @@ todoSchema.methods.updateDescription = function (newDescription) {
   this.description = newDescription;
   this.lastSyncedAt = new Date();
   return this.save();
+};
+
+// Removing a schema index alone leaves it active in existing databases.
+todoSchema.statics.removeLegacyErrorTTL = async function () {
+  try {
+    const indexes = await this.collection.indexes();
+    const legacy = indexes.find(
+      (index) =>
+        index.name === "lastSyncedAt_1" &&
+        index.key.lastSyncedAt === 1 &&
+        Object.keys(index.key).length === 1 &&
+        index.expireAfterSeconds === 86400 &&
+        index.partialFilterExpression?.syncStatus === "error" &&
+        Object.keys(index.partialFilterExpression).length === 1,
+    );
+    if (legacy) await this.collection.dropIndex(legacy.name);
+  } catch (error) {
+    // New collection, or another instance completed the migration first.
+    if (![26, 27].includes(error.code)) throw error;
+  }
 };
 
 // Static methods
@@ -171,6 +180,8 @@ todoSchema.statics.findByOwner = function (
   return this.find(query).sort({ blockchainCreatedAt: -1 });
 };
 
+const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 todoSchema.statics.findByOwnerWithFilters = function (
   ownerAddress,
   filters = {},
@@ -178,6 +189,10 @@ todoSchema.statics.findByOwnerWithFilters = function (
   const query = {
     owner: ownerAddress.toLowerCase(),
   };
+
+  if (filters.chainId !== undefined && filters.chainId !== null) {
+    query.chainId = Number(filters.chainId);
+  }
 
   // Apply completed filter
   if (filters.includeCompleted === false) {
@@ -189,15 +204,17 @@ todoSchema.statics.findByOwnerWithFilters = function (
     query.deleted = false;
   }
 
-  // Apply search filter
+  // Apply escaped search filter to prevent ReDoS / regex injection
   if (filters.search) {
-    query.description = { $regex: filters.search, $options: "i" };
+    query.description = { $regex: escapeRegex(filters.search), $options: "i" };
   }
 
   // Apply due date filter
   if (filters.dueFilter && filters.dueFilter !== "all") {
     const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const today = filters.dueStart
+      ? new Date(filters.dueStart)
+      : new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const tomorrow = new Date(today);
     tomorrow.setDate(tomorrow.getDate() + 1);
     const weekEnd = new Date(today);
@@ -209,10 +226,16 @@ todoSchema.statics.findByOwnerWithFilters = function (
         query.completed = false;
         break;
       case "today":
-        query.dueDate = { $gte: today, $lt: tomorrow };
+        query.dueDate = {
+          $gte: today,
+          $lt: filters.dueEnd ? new Date(filters.dueEnd) : tomorrow,
+        };
         break;
       case "week":
-        query.dueDate = { $gte: today, $lt: weekEnd };
+        query.dueDate = {
+          $gte: today,
+          $lt: filters.dueEnd ? new Date(filters.dueEnd) : weekEnd,
+        };
         break;
     }
   }

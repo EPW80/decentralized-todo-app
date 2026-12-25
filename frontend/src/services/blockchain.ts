@@ -7,8 +7,11 @@ interface TaskStruct {
   owner: string;
   description: string;
   completed: boolean;
+  deleted: boolean;
   createdAt: bigint;
   completedAt: bigint;
+  deletedAt: bigint;
+  dueDate: bigint;
 }
 
 const CONTRACT_ADDRESSES: Record<number, string> = {
@@ -18,6 +21,12 @@ const CONTRACT_ADDRESSES: Record<number, string> = {
   421614: import.meta.env.VITE_CONTRACT_ADDRESS_421614 || "",
   11155420: import.meta.env.VITE_CONTRACT_ADDRESS_11155420 || "",
 };
+
+async function assertWalletChain(provider: BrowserProvider, chainId: number) {
+  if (Number(await provider.send("eth_chainId", [])) !== chainId) {
+    throw new Error("Wallet network changed. Switch back and try again.");
+  }
+}
 
 export const blockchainService = {
   // Get contract instance
@@ -42,6 +51,7 @@ export const blockchainService = {
       return null;
     }
 
+    await assertWalletChain(provider, chainId);
     const signer = await provider.getSigner();
     return new Contract(address, TodoListABI, signer);
   },
@@ -52,14 +62,18 @@ export const blockchainService = {
     chainId: number,
     description: string,
     dueDate?: Date | null,
+    onPhaseChange?: (phase: "ipfs" | "blockchain") => void,
   ) {
     const contract = await this.getContractWithSigner(provider, chainId);
     if (!contract) throw new Error("Contract not available");
 
-    // Upload description to IPFS and store CID on-chain
+    // Phase 1: Upload description to IPFS and store CID on-chain
+    onPhaseChange?.("ipfs");
     const ipfsUri = await uploadDescription(description);
 
-    // Convert due date to Unix timestamp (0 if no due date)
+    // Phase 2: Submit on-chain transaction
+    await assertWalletChain(provider, chainId);
+    onPhaseChange?.("blockchain");
     const dueDateTimestamp = dueDate ? Math.floor(dueDate.getTime() / 1000) : 0;
 
     const tx = await contract.createTask(ipfsUri, dueDateTimestamp);
@@ -118,13 +132,17 @@ export const blockchainService = {
     chainId: number,
     taskId: string,
     newDescription: string,
+    onPhaseChange?: (phase: "ipfs" | "blockchain") => void,
   ) {
     const contract = await this.getContractWithSigner(provider, chainId);
     if (!contract) throw new Error("Contract not available");
 
     // Upload new description to IPFS and store CID on-chain
+    onPhaseChange?.("ipfs");
     const ipfsUri = await uploadDescription(newDescription);
 
+    await assertWalletChain(provider, chainId);
+    onPhaseChange?.("blockchain");
     const tx = await contract.updateTask(taskId, ipfsUri);
     const receipt = await tx.wait();
     return { transactionHash: receipt.hash };
@@ -141,9 +159,14 @@ export const blockchainService = {
       owner: task.owner,
       description: task.description,
       completed: task.completed,
+      deleted: Boolean(task.deleted),
       createdAt: new Date(Number(task.createdAt) * 1000),
       completedAt:
         task.completedAt > 0 ? new Date(Number(task.completedAt) * 1000) : null,
+      dueDate:
+        task.dueDate && task.dueDate > 0
+          ? new Date(Number(task.dueDate) * 1000)
+          : null,
     };
   },
 
@@ -175,9 +198,14 @@ export const blockchainService = {
       owner: task.owner,
       description: task.description,
       completed: task.completed,
+      deleted: Boolean(task.deleted),
       createdAt: new Date(Number(task.createdAt) * 1000),
       completedAt:
         task.completedAt > 0 ? new Date(Number(task.completedAt) * 1000) : null,
+      dueDate:
+        task.dueDate && task.dueDate > 0
+          ? new Date(Number(task.dueDate) * 1000)
+          : null,
     }));
   },
 

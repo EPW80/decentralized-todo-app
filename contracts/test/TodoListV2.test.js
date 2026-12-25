@@ -1049,4 +1049,64 @@ describe("TodoListV2", function () {
       ).to.be.revertedWith("Task does not exist");
     });
   });
+
+  describe("Hardening: Restore Cap & Paginated Task Details", function () {
+    it("Should enforce rate limit on restoreTask", async function () {
+      const { proxy, owner, user1 } = await loadFixture(deployTodoListV2Fixture);
+
+      await proxy.connect(owner).updateCooldown(10);
+      await proxy.connect(user1).createTask("Task 1", 0);
+      await time.increase(11);
+      await proxy.connect(user1).deleteTask(1);
+
+      // Immediately calling restoreTask within 10s actionCooldown should revert
+      await expect(
+        proxy.connect(user1).restoreTask(1)
+      ).to.be.revertedWith("Rate limit: please wait before next action");
+    });
+
+    it("Should enforce maxTasksPerUser when restoring a deleted task", async function () {
+      const { proxy, owner, user1 } = await loadFixture(deployTodoListV2Fixture);
+
+      await proxy.connect(owner).updateCooldown(0);
+      await proxy.connect(owner).updateMaxTasks(100);
+
+      for (let i = 0; i < 100; i++) {
+        await proxy.connect(user1).createTask(`Task ${i}`, 0);
+      }
+
+      // Delete task 1 so userTaskCount drops to 99, then create task 101 to hit 100 again
+      await proxy.connect(user1).deleteTask(1);
+      await proxy.connect(user1).createTask("Replacement task", 0);
+
+      await expect(
+        proxy.connect(user1).restoreTask(1)
+      ).to.be.revertedWith("Maximum tasks limit reached");
+    });
+
+    it("Should paginate user task details with getUserTaskDetailsPaginated", async function () {
+      const { proxy, owner, user1 } = await loadFixture(deployTodoListV2Fixture);
+
+      await proxy.connect(owner).updateCooldown(0);
+      for (let i = 1; i <= 5; i++) {
+        await proxy.connect(user1).createTask(`Task ${i}`, 0);
+      }
+      await proxy.connect(user1).deleteTask(2);
+
+      // Active-only pagination (tasks 1, 3, 4, 5)
+      const page1 = await proxy.getUserTaskDetailsPaginated(user1.address, false, 1, 2);
+      expect(page1.length).to.equal(2);
+      expect(page1[0].description).to.equal("Task 3");
+      expect(page1[1].description).to.equal("Task 4");
+
+      // Include deleted pagination (tasks 1..5)
+      const allPage = await proxy.getUserTaskDetailsPaginated(user1.address, true, 0, 3);
+      expect(allPage.length).to.equal(3);
+      expect(allPage[1].deleted).to.be.true;
+
+      // Out-of-bounds offset returns empty array
+      const emptyPage = await proxy.getUserTaskDetailsPaginated(user1.address, false, 10, 5);
+      expect(emptyPage.length).to.equal(0);
+    });
+  });
 });

@@ -166,12 +166,13 @@ decentralized-todo-app/
 
 | Method | Endpoint                    | Description                                                                             |
 | ------ | --------------------------- | --------------------------------------------------------------------------------------- |
-| GET    | `/api/todos/:address`       | List todos (query: `includeCompleted`, `includeDeleted`, `search`, `dueFilter`, `sort`) |
+| GET    | `/api/todos/:address`       | List todos (query: `chainId`, `includeCompleted`, `includeDeleted`, `search`, `dueFilter`, `sort`) |
 | GET    | `/api/todos/:address/stats` | User statistics (total, active, completed, rate)                                        |
 | GET    | `/api/todos/todo/:id`       | Get single todo                                                                         |
 | GET    | `/api/todos/verify/:id`     | Verify todo against blockchain                                                          |
 | POST   | `/api/todos/sync`           | Manually sync a task from blockchain                                                    |
-| POST   | `/api/todos/restore`        | Restore a soft-deleted todo                                                             |
+| POST   | `/api/todos/sync-batch`     | Sync all tasks for the signed-in wallet on `chainId` or supply up to 200 `blockchainIds` |
+| POST   | `/api/todos/restore`        | Refresh the cache after restoring a task on-chain |
 | POST   | `/api/ipfs/pin`             | Pin the description through the backend and return an IPFS URI |
 
 ### Health
@@ -260,7 +261,9 @@ VITE_PINATA_GATEWAY_URL=https://your-gateway.mypinata.cloud  # For resolving IPF
 - No private keys in client code; all signing via MetaMask
 
 The API stores login challenges in memory for five minutes. Use a single backend
-instance or route both login requests to the same instance.
+instance or route both login requests to the same instance. Startup removes the
+legacy 24-hour error TTL index if present, which requires index management access
+on the todos collection.
 
 ## IPFS Integration
 

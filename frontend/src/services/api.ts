@@ -48,6 +48,13 @@ api.interceptors.response.use(
   },
 );
 
+export interface TodoQueryOptions {
+  chainId?: number;
+  search?: string;
+  dueFilter?: "all" | "overdue" | "today" | "week";
+  sort?: "newest" | "oldest" | "dueDate" | "alpha";
+}
+
 // API methods
 export const apiService = {
   // Health check
@@ -88,10 +95,28 @@ export const apiService = {
     address: string,
     includeCompleted: boolean = true,
     includeDeleted: boolean = false,
+    options?: TodoQueryOptions,
   ): Promise<ApiResponse<Todo[]>> {
-    const response = await api.get(`/todos/${address}`, {
-      params: { includeCompleted, includeDeleted },
-    });
+    const params: Record<string, unknown> = {
+      includeCompleted,
+      includeDeleted,
+    };
+    if (options?.chainId !== undefined) params.chainId = options.chainId;
+    if (options?.search) params.search = options.search;
+    if (options?.dueFilter && options.dueFilter !== "all") {
+      params.dueFilter = options.dueFilter;
+      if (options.dueFilter === "today" || options.dueFilter === "week") {
+        const now = new Date();
+        const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const end = new Date(start);
+        end.setDate(start.getDate() + (options.dueFilter === "today" ? 1 : 7));
+        params.dueStart = start.toISOString();
+        params.dueEnd = end.toISOString();
+      }
+    }
+    if (options?.sort) params.sort = options.sort;
+
+    const response = await api.get(`/todos/${address}`, { params });
     return response.data;
   },
 
@@ -108,8 +133,14 @@ export const apiService = {
   },
 
   // Get user statistics
-  async getUserStats(address: string): Promise<ApiResponse<UserStats>> {
-    const response = await api.get(`/todos/${address}/stats`);
+  async getUserStats(
+    address: string,
+    chainId?: number,
+  ): Promise<ApiResponse<UserStats>> {
+    const response =
+      chainId !== undefined
+        ? await api.get(`/todos/${address}/stats`, { params: { chainId } })
+        : await api.get(`/todos/${address}/stats`);
     return response.data;
   },
 
@@ -121,6 +152,18 @@ export const apiService = {
     const response = await api.post("/todos/sync", {
       chainId,
       blockchainId,
+    });
+    return response.data;
+  },
+
+  // Batch sync todos from blockchain
+  async syncTodosBatchFromBlockchain(
+    chainId: number,
+    blockchainIds?: string[],
+  ): Promise<ApiResponse<Todo[]>> {
+    const response = await api.post("/todos/sync-batch", {
+      chainId,
+      ...(blockchainIds ? { blockchainIds } : {}),
     });
     return response.data;
   },

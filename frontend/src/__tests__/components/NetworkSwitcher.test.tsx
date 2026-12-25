@@ -232,10 +232,19 @@ describe('NetworkSwitcher Component', () => {
     fireEvent.click(screen.getByText(name).closest('button')!);
 
     await waitFor(() => {
-      expect(mockEthereum.request).toHaveBeenLastCalledWith({
-        method: 'wallet_addEthereumChain',
-        params: [params],
+      expect(mockEthereum.request).toHaveBeenNthCalledWith(3, {
+        method: 'wallet_switchEthereumChain',
+        params: [{ chainId: params.chainId }],
       });
+    });
+    expect(mockEthereum.request).toHaveBeenCalledTimes(3);
+    expect(mockEthereum.request).toHaveBeenNthCalledWith(1, {
+      method: 'wallet_switchEthereumChain',
+      params: [{ chainId: params.chainId }],
+    });
+    expect(mockEthereum.request).toHaveBeenNthCalledWith(2, {
+      method: 'wallet_addEthereumChain',
+      params: [params],
     });
   });
 
@@ -255,27 +264,10 @@ describe('NetworkSwitcher Component', () => {
   });
 
   it('calls onClose after successful network switch', async () => {
-    vi.useFakeTimers();
     const onClose = vi.fn();
     renderNetworkSwitcher(onClose);
-
-    const sepoliaButton = screen.getByText('Sepolia').closest('button');
-    expect(sepoliaButton).not.toBeNull();
-    
-    await vi.waitFor(() => {
-      fireEvent.click(sepoliaButton!);
-    });
-
-    // Wait for request to complete
-    await vi.waitFor(() => {
-      expect(mockEthereum.request).toHaveBeenCalled();
-    });
-
-    // Fast forward past the setTimeout
-    await vi.advanceTimersByTimeAsync(600);
-
-    expect(onClose).toHaveBeenCalled();
-    vi.useRealTimers();
+    fireEvent.click(screen.getByText('Sepolia').closest('button')!);
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 
   it('does not switch if already on target network', () => {

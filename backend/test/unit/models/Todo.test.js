@@ -1,6 +1,20 @@
 const Todo = require('../../../src/models/Todo');
 
 describe('Todo Model', () => {
+  it('removes only the legacy 24-hour error TTL on existing collections', async () => {
+    const index = {
+      name: 'lastSyncedAt_1', key: { lastSyncedAt: 1 }, expireAfterSeconds: 86400,
+      partialFilterExpression: { syncStatus: 'error' },
+    };
+    const collection = { indexes: jest.fn(), dropIndex: jest.fn() };
+    collection.indexes.mockResolvedValueOnce([{...index, expireAfterSeconds: 123}]);
+    await Todo.removeLegacyErrorTTL.call({collection});
+    expect(collection.dropIndex).not.toHaveBeenCalled();
+    collection.indexes.mockResolvedValueOnce([index]);
+    await Todo.removeLegacyErrorTTL.call({collection});
+    expect(collection.dropIndex).toHaveBeenCalledWith(index.name);
+  });
+
   describe('Instance Methods', () => {
     let mockTodo;
 
@@ -326,15 +340,25 @@ describe('Todo Model', () => {
       );
     });
 
-    it('should apply search filter as regex', () => {
+    it('should apply search filter as escaped regex', () => {
       Todo.findByOwnerWithFilters('0x1234567890123456789012345678901234567890', {
-        search: 'test query',
+        search: 'buy [milk].*?',
       });
 
       expect(mockFind).toHaveBeenCalledWith(
         expect.objectContaining({
-          description: { $regex: 'test query', $options: 'i' },
+          description: { $regex: 'buy \\[milk\\]\\.\\*\\?', $options: 'i' },
         })
+      );
+    });
+
+    it('should filter by chainId when provided', () => {
+      Todo.findByOwnerWithFilters('0x1234567890123456789012345678901234567890', {
+        chainId: 11155111,
+      });
+
+      expect(mockFind).toHaveBeenCalledWith(
+        expect.objectContaining({ chainId: 11155111 })
       );
     });
 
@@ -481,14 +505,13 @@ describe('Todo Model', () => {
       expect(syncIndex).toBeDefined();
     });
 
-    it('should have TTL index for error status cleanup', () => {
+    it('should not configure a destructive TTL index on syncStatus error', () => {
       const indexes = Todo.schema.indexes();
       const ttlIndex = indexes.find(idx =>
-        idx[0].lastSyncedAt === 1 && idx[1].expireAfterSeconds === 86400
+        idx[1] && idx[1].expireAfterSeconds !== undefined
       );
 
-      expect(ttlIndex).toBeDefined();
-      expect(ttlIndex[1].partialFilterExpression).toEqual({ syncStatus: 'error' });
+      expect(ttlIndex).toBeUndefined();
     });
   });
 });
