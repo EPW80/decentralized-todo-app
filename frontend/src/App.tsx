@@ -1,8 +1,10 @@
-import React, { Suspense, lazy } from 'react';
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import React, { Suspense, lazy, useEffect } from 'react';
+import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
 import { Web3Provider } from './contexts/Web3Context';
 import { ThemeProvider } from './contexts/ThemeContext';
 import Header from './components/Header';
+import Footer from './components/Footer';
+import MoltenGround from './components/ui/MoltenGround';
 import SkipToContent from './components/SkipToContent';
 import ErrorBoundary from './components/ErrorBoundary';
 import LoadingSpinner from './components/LoadingSpinner';
@@ -15,30 +17,21 @@ const Analytics = lazy(() => import('./pages/Analytics'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 
 const AppContent: React.FC = () => {
-  const networkTheme = useNetworkTheme();
+  const { pathname } = useLocation();
+  useNetworkTheme();
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
 
   return (
-    <div className="min-h-screen relative">
-      {/* Background decoration with network-specific colors */}
-      <div className="fixed inset-0 overflow-hidden pointer-events-none">
-        <div
-          className="absolute -top-40 -right-40 w-96 h-96 rounded-full mix-blend-multiply filter blur-3xl opacity-20 animate-float dark:mix-blend-screen dark:opacity-30"
-          style={{ backgroundColor: networkTheme.primaryColor }}
-        ></div>
-        <div
-          className="absolute -bottom-40 -left-40 w-96 h-96 rounded-full mix-blend-multiply filter blur-3xl opacity-20 animate-float dark:mix-blend-screen dark:opacity-30"
-          style={{ backgroundColor: networkTheme.secondaryColor, animationDelay: '3s' }}
-        ></div>
-        <div
-          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 rounded-full mix-blend-multiply filter blur-3xl opacity-15 animate-float dark:mix-blend-screen dark:opacity-25"
-          style={{ backgroundColor: networkTheme.accentColor, animationDelay: '6s' }}
-        ></div>
-      </div>
+    <div className="relative min-h-screen">
+      <MoltenGround />
 
-      <div className="relative z-10">
+      <div className="relative flex min-h-screen flex-col">
         <SkipToContent />
         <Header />
-        <main id="main-content" tabIndex={-1}>
+        <main id="main-content" tabIndex={-1} className="flex flex-1 flex-col">
           <ErrorBoundary
             onError={(error, errorInfo) => {
               // Log errors in development
@@ -56,10 +49,8 @@ const AppContent: React.FC = () => {
           >
             <Suspense
               fallback={
-                <div className="flex items-center justify-center min-h-[60vh]">
-                  <div className="glass-effect rounded-2xl p-8">
-                    <LoadingSpinner size="lg" message="Loading page..." variant="blockchain" />
-                  </div>
+                <div className="sheet flex flex-1 items-center justify-center py-32">
+                  <LoadingSpinner size="lg" message="Loading page..." variant="blockchain" />
                 </div>
               }
             >
@@ -73,6 +64,7 @@ const AppContent: React.FC = () => {
             </Suspense>
           </ErrorBoundary>
         </main>
+        <Footer />
       </div>
     </div>
   );

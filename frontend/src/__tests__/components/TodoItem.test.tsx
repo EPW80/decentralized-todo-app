@@ -29,13 +29,6 @@ vi.mock('../../services/blockchain', () => ({
   },
 }));
 
-// Mock patterns and other components
-vi.mock('../../components/patterns', () => ({
-  HexagonPattern: () => <div data-testid="hexagon-pattern" />,
-  DigitalGrid: () => <div data-testid="digital-grid" />,
-  BlockchainBorder: () => <div data-testid="blockchain-border" />,
-}));
-
 vi.mock('../../components/Tooltip', () => ({
   default: ({ children }: any) => <div>{children}</div>,
 }));

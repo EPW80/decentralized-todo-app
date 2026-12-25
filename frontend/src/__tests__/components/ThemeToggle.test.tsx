@@ -39,28 +39,18 @@ describe('ThemeToggle Component', () => {
     expect(newLabel).not.toBe(initialLabel);
   });
 
-  it('displays correct icon for light mode', () => {
+  it('names the mode it switches to', () => {
     renderThemeToggle();
 
     const button = screen.getByRole('button');
-    const img = button.querySelector('img');
+    const before = button.querySelector('svg')?.innerHTML;
+    expect(before).toBeTruthy();
+    expect(button).toHaveAccessibleName('Switch to dark mode');
 
-    // Should have a bulb icon image
-    expect(img).not.toBeNull();
-  });
+    fireEvent.click(button);
 
-  it('has hover effects', () => {
-    renderThemeToggle();
-
-    const button = screen.getByRole('button');
-    expect(button).toHaveClass('hover:shadow-glow');
-    expect(button).toHaveClass('hover:scale-105');
-  });
-
-  it('has active state styling', () => {
-    renderThemeToggle();
-
-    const button = screen.getByRole('button');
-    expect(button).toHaveClass('active:scale-95');
+    expect(button).toHaveAccessibleName('Switch to light mode');
+    expect(button.querySelector('svg')?.innerHTML).not.toBe(before);
+    expect(document.documentElement).toHaveClass('dark');
   });
 });

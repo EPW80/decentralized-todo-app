@@ -1,14 +1,8 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { BrowserRouter, MemoryRouter } from 'react-router-dom';
 import Header from '../../components/Header';
 import { ThemeProvider } from '../../contexts/ThemeContext';
-
-// Mock the pattern components
-vi.mock('../../components/patterns', () => ({
-  HexagonPattern: () => <div data-testid="hexagon-pattern" />,
-  DigitalGrid: () => <div data-testid="digital-grid" />,
-}));
 
 // Mock WalletConnect and ThemeToggle
 vi.mock('../../components/WalletConnect', () => ({
@@ -17,18 +11,6 @@ vi.mock('../../components/WalletConnect', () => ({
 
 vi.mock('../../components/ThemeToggle', () => ({
   default: () => <button data-testid="theme-toggle">Theme Toggle</button>,
-}));
-
-// Mock useNetworkTheme hook
-vi.mock('../../hooks/useNetworkTheme', () => ({
-  useNetworkTheme: () => ({
-    primaryColor: '#667eea',
-    secondaryColor: '#764ba2',
-    accentColor: '#f093fb',
-    gradient: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-    glowColor: 'rgba(102, 126, 234, 0.5)',
-    name: 'Ethereum',
-  }),
 }));
 
 const renderHeader = (route = '/') => {
@@ -44,17 +26,6 @@ const renderHeader = (route = '/') => {
 };
 
 describe('Header Component', () => {
-  let scrollYSpy: ReturnType<typeof vi.spyOn>;
-
-  beforeEach(() => {
-    scrollYSpy = vi.spyOn(window, 'scrollY', 'get');
-    scrollYSpy.mockReturnValue(0);
-  });
-
-  afterEach(() => {
-    scrollYSpy.mockRestore();
-  });
-
   it('renders the logo and title', () => {
     renderHeader();
 
@@ -88,7 +59,8 @@ describe('Header Component', () => {
     );
 
     const tasksLink = screen.getByText('Tasks').closest('a');
-    expect(tasksLink).toHaveStyle({ color: '#667eea' });
+    expect(tasksLink).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByText('Analytics').closest('a')).not.toHaveAttribute('aria-current');
 
     unmount();
 
@@ -102,25 +74,30 @@ describe('Header Component', () => {
     );
 
     const analyticsLink = screen.getByText('Analytics').closest('a');
-    expect(analyticsLink).toHaveStyle({ color: '#667eea' });
+    expect(analyticsLink).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByText('Tasks').closest('a')).not.toHaveAttribute('aria-current');
   });
 
-  it('applies scrolled class when scrolled past threshold', () => {
-    const { container } = renderHeader();
-
-    // Simulate scroll
-    scrollYSpy.mockReturnValue(50);
-    fireEvent.scroll(window);
-
-    const header = container.querySelector('header');
-    expect(header).toHaveClass('glass-frosted');
-  });
-
-  it('renders background patterns', () => {
+  it('opens the mobile menu as a dialog and closes it on Escape', () => {
     renderHeader();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-    expect(screen.getByTestId('hexagon-pattern')).toBeInTheDocument();
-    expect(screen.getByTestId('digital-grid')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open menu' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Menu' });
+    expect(within(dialog).getAllByRole('link')).toHaveLength(3);
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('closes the mobile menu when a section is chosen', () => {
+    renderHeader();
+    fireEvent.click(screen.getByRole('button', { name: 'Open menu' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByText('About'));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(window.location.pathname).toBe('/about');
   });
 
   it('has proper accessibility attributes', () => {
