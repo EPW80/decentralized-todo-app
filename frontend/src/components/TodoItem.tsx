@@ -2,7 +2,6 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useWeb3 } from '../contexts/Web3Context';
 import { blockchainService } from '../services/blockchain';
 import { apiService } from '../services/api';
-import { getExplorerTxUrl } from '../utils/explorer';
 import { HexagonPattern, DigitalGrid, BlockchainBorder } from './patterns';
 import { getNetworkTheme } from '../config/networkThemes';
 import { getExplorerTxUrl } from '../config/chains';
