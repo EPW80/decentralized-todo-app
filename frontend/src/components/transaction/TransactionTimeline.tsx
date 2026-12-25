@@ -15,6 +15,7 @@ interface TimelineEvent {
 interface TransactionTimelineProps {
   events: TimelineEvent[];
   currentStage: TransactionStage;
+  /** Chain the transaction was sent on; selects the block explorer */
   chainId: number | null;
   compact?: boolean;
 }
