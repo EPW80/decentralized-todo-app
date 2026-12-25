@@ -63,4 +63,18 @@ describe('TransactionTimeline', () => {
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
     expect(screen.queryByText('Block 1,234')).not.toBeInTheDocument();
   });
+
+  it('shows block details without duplicating the event', () => {
+    render(
+      <TransactionTimeline
+        chainId={1}
+        currentStage="pending"
+        events={[{ stage: 'pending', timestamp: Date.now(), message: 'Submitted', txHash, blockNumber: 123 }]}
+      />
+    );
+
+    expect(screen.getByText('Submitted')).toBeInTheDocument();
+    expect(screen.getByText('Block 123')).toBeInTheDocument();
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+  });
 });
