@@ -236,6 +236,21 @@ describe('apiService', () => {
     });
   });
 
+  describe('syncTodosBatchFromBlockchain', () => {
+    it('calls POST /todos/sync-batch with chainId and optional blockchainIds', async () => {
+      const syncResponse = { success: true, data: [] };
+      mockAxios.post.mockResolvedValue({ data: syncResponse });
+
+      const result = await apiService.syncTodosBatchFromBlockchain(31337, ['1', '2']);
+
+      expect(mockAxios.post).toHaveBeenCalledWith('/todos/sync-batch', {
+        chainId: 31337,
+        blockchainIds: ['1', '2'],
+      });
+      expect(result.success).toBe(true);
+    });
+  });
+
   describe('pinDescription', () => {
     it('calls POST /ipfs/pin and returns ipfsUri', async () => {
       mockAxios.post.mockResolvedValue({

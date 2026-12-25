@@ -26,6 +26,9 @@ vi.mock('../../contracts/TodoListV2ABI.json', () => ({
   default: [],
 }));
 
+vi.mock('../../services/ipfs', () => ({
+  uploadDescription: vi.fn().mockResolvedValue('ipfs://QmDescription'),
+}));
 import { blockchainService } from '../../services/blockchain';
 
 describe('blockchainService', () => {
@@ -154,8 +157,6 @@ describe('blockchainService', () => {
 });
 
 describe('blockchainService with configured address', () => {
-  // These tests use vi.stubEnv to set a contract address so we can exercise the code paths
-  // that create contracts and call methods
 
   const mockProvider = {
     getSigner: vi.fn().mockResolvedValue({}),
@@ -178,63 +179,50 @@ describe('blockchainService with configured address', () => {
     mockContract.interface.parseLog.mockReturnValue(null);
   });
 
-  // Test contract interaction methods using a chainId that has an address
-  // Since CONTRACT_ADDRESSES is populated from import.meta.env at module load,
-  // and those env vars are empty in test, we test the "contract not available" paths above.
-  // For full integration we'd need the env vars set before module load.
-
-  describe('getTask with mock contract', () => {
-    it('transforms task struct to plain object', async () => {
-      const taskStruct = {
-        id: BigInt(1),
-        owner: '0x1234567890123456789012345678901234567890',
-        description: 'Test task',
-        completed: false,
-        createdAt: BigInt(1700000000),
-        completedAt: BigInt(0),
-      };
-      mockContract.getTask.mockResolvedValue(taskStruct);
-
-      // We can call getContract manually and then test the transformation
-      // by invoking the method on the service with a chainId that would return a contract
-      // Since we can't easily set env vars before module load, test the error path
-      await expect(
-        blockchainService.getTask(mockProvider, 999999, '1')
-      ).rejects.toThrow('Contract not available');
-    });
+  it('uses the task ID in the creation receipt and pins before submitting', async () => {
+    const phases: string[] = [];
+    const signer = vi.spyOn(blockchainService, 'getContractWithSigner').mockResolvedValue(mockContract as any);
+    const provider = { send: vi.fn().mockResolvedValue('0x7a69') } as any;
+    mockContract.interface.parseLog.mockReturnValue({name: 'TaskCreated', args: { taskId: 12n }});
+    mockTx.wait.mockResolvedValueOnce({hash: '0xabc', logs: [{ topics: [], data: '0x' }]});
+    try {
+      const due = new Date(2099, 0, 2, 23, 59, 59, 999);
+      const result = await blockchainService.createTask(provider, 31337, 'Task', due, p => phases.push(p));
+      expect(phases).toEqual(['ipfs', 'blockchain']);
+      expect(mockContract.createTask).toHaveBeenCalledWith('ipfs://QmDescription', Math.floor(due.getTime() / 1000));
+      expect(result).toEqual({taskId: '12', transactionHash: '0xabc'});
+    } finally {
+      signer.mockRestore();
+    }
   });
 
-  describe('getUserTasks with mock contract', () => {
-    it('maps bigint ids to strings', async () => {
-      mockContract.getUserTasks.mockResolvedValue([BigInt(1), BigInt(2), BigInt(3)]);
-
-      await expect(
-        blockchainService.getUserTasks(mockProvider, 999999, '0xABC')
-      ).rejects.toThrow('Contract not available');
-    });
+  it('blocks submission when the wallet changed chains during pinning', async () => {
+    const signer = vi.spyOn(blockchainService, 'getContractWithSigner').mockResolvedValue(mockContract as any);
+    const provider = { send: vi.fn().mockResolvedValue('0x1') } as any;
+    try {
+      await expect(blockchainService.createTask(provider, 31337, 'Task')).rejects.toThrow('network changed');
+      expect(mockContract.createTask).not.toHaveBeenCalled();
+    } finally {
+      signer.mockRestore();
+    }
   });
 
-  describe('getTaskCount with mock contract', () => {
-    it('converts count to number', async () => {
-      mockContract.getTaskCount.mockResolvedValue(BigInt(5));
-
-      await expect(
-        blockchainService.getTaskCount(mockProvider, 999999, '0xABC')
-      ).rejects.toThrow('Contract not available');
+  it('transforms task structs, IDs, and counts from a configured contract', async () => {
+    const getContract = vi.spyOn(blockchainService, 'getContract').mockReturnValue(mockContract as any);
+    mockContract.getTask.mockResolvedValue({
+      id: 1n, owner: '0x123', description: 'Test task', completed: false,
+      deleted: false, createdAt: 1700000000n, completedAt: 0n, dueDate: 0n,
     });
-  });
-
-  describe('createTask due date handling', () => {
-    it('throws for unsupported network when creating with due date', async () => {
-      await expect(
-        blockchainService.createTask(mockProvider, 999999, 'test', new Date('2026-12-31'))
-      ).rejects.toThrow('Contract not available');
-    });
-
-    it('throws for unsupported network when creating without due date', async () => {
-      await expect(
-        blockchainService.createTask(mockProvider, 999999, 'test', null)
-      ).rejects.toThrow('Contract not available');
-    });
+    mockContract.getUserTasks.mockResolvedValue([1n, 2n, 3n]);
+    mockContract.getTaskCount.mockResolvedValue(3n);
+    try {
+      expect(await blockchainService.getTask(mockProvider, 31337, '1')).toMatchObject({
+        id: '1', createdAt: new Date(1700000000000), completedAt: null, dueDate: null,
+      });
+      expect(await blockchainService.getUserTasks(mockProvider, 31337, '0x123')).toEqual(['1', '2', '3']);
+      expect(await blockchainService.getTaskCount(mockProvider, 31337, '0x123')).toBe(3);
+    } finally {
+      getContract.mockRestore();
+    }
   });
 });

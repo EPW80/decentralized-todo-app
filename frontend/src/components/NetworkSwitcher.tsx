@@ -14,16 +14,75 @@ const NetworkSwitcher: React.FC<NetworkSwitcherProps> = ({ onClose }) => {
   const [switching, setSwitching] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const supportedNetworks = [
-    { chainId: 1, hexChainId: '0x1' },
-    { chainId: 11155111, hexChainId: '0xaa36a7' },
-    { chainId: 137, hexChainId: '0x89' },
-    { chainId: 80002, hexChainId: '0x13882' },
-    { chainId: 42161, hexChainId: '0xa4b1' },
-    { chainId: 421614, hexChainId: '0x66eee' },
-    { chainId: 10, hexChainId: '0xa' },
-    { chainId: 11155420, hexChainId: '0xaa37dc' },
-    { chainId: 31337, hexChainId: '0x7a69' },
+  const supportedNetworks: Array<{
+    chainId: number;
+    hexChainId: string;
+    rpcUrls: string[];
+    nativeCurrency: { name: string; symbol: string; decimals: number };
+    blockExplorerUrls?: string[];
+  }> = [
+    {
+      chainId: 1,
+      hexChainId: '0x1',
+      rpcUrls: ['https://ethereum-rpc.publicnode.com'],
+      nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+      blockExplorerUrls: ['https://etherscan.io'],
+    },
+    {
+      chainId: 11155111,
+      hexChainId: '0xaa36a7',
+      rpcUrls: ['https://ethereum-sepolia-rpc.publicnode.com'],
+      nativeCurrency: { name: 'Sepolia Ether', symbol: 'ETH', decimals: 18 },
+      blockExplorerUrls: ['https://sepolia.etherscan.io'],
+    },
+    {
+      chainId: 137,
+      hexChainId: '0x89',
+      rpcUrls: ['https://polygon-bor-rpc.publicnode.com'],
+      nativeCurrency: { name: 'POL', symbol: 'POL', decimals: 18 },
+      blockExplorerUrls: ['https://polygonscan.com'],
+    },
+    {
+      chainId: 80002,
+      hexChainId: '0x13882',
+      rpcUrls: ['https://rpc-amoy.polygon.technology'],
+      nativeCurrency: { name: 'POL', symbol: 'POL', decimals: 18 },
+      blockExplorerUrls: ['https://amoy.polygonscan.com'],
+    },
+    {
+      chainId: 42161,
+      hexChainId: '0xa4b1',
+      rpcUrls: ['https://arb1.arbitrum.io/rpc'],
+      nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+      blockExplorerUrls: ['https://arbiscan.io'],
+    },
+    {
+      chainId: 421614,
+      hexChainId: '0x66eee',
+      rpcUrls: ['https://sepolia-rollup.arbitrum.io/rpc'],
+      nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+      blockExplorerUrls: ['https://sepolia.arbiscan.io'],
+    },
+    {
+      chainId: 10,
+      hexChainId: '0xa',
+      rpcUrls: ['https://mainnet.optimism.io'],
+      nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+      blockExplorerUrls: ['https://optimistic.etherscan.io'],
+    },
+    {
+      chainId: 11155420,
+      hexChainId: '0xaa37dc',
+      rpcUrls: ['https://sepolia.optimism.io'],
+      nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+      blockExplorerUrls: ['https://sepolia-optimism.etherscan.io'],
+    },
+    {
+      chainId: 31337,
+      hexChainId: '0x7a69',
+      rpcUrls: ['http://127.0.0.1:8545'],
+      nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+    },
   ];
 
   const switchNetwork = async (targetChainId: number, hexChainId: string) => {
@@ -45,9 +104,7 @@ const NetworkSwitcher: React.FC<NetworkSwitcherProps> = ({ onClose }) => {
         params: [{ chainId: hexChainId }],
       });
 
-      if (onClose) {
-        setTimeout(onClose, 500);
-      }
+      onClose?.();
     } catch (err: unknown) {
       console.error('Failed to switch network:', err);
 
@@ -58,6 +115,11 @@ const NetworkSwitcher: React.FC<NetworkSwitcherProps> = ({ onClose }) => {
             method: 'wallet_addEthereumChain',
             params: [getAddChainParameters(targetChainId)],
           });
+          await window.ethereum.request({
+            method: 'wallet_switchEthereumChain',
+            params: [{ chainId: hexChainId }],
+          });
+          onClose?.();
         } catch (addError: unknown) {
           setError(`Failed to add network: ${toErrorMessage(addError)}`);
         }
@@ -232,7 +294,7 @@ const NetworkSwitcher: React.FC<NetworkSwitcherProps> = ({ onClose }) => {
         {/* Footer */}
         <div className="relative z-10 p-6 border-t border-gray-200 bg-gray-50/50">
           <p className="text-xs text-gray-600 text-center">
-            Switching networks will reload the application and fetch data from the selected blockchain
+            Switching networks loads tasks for the selected blockchain.
           </p>
         </div>
       </div>

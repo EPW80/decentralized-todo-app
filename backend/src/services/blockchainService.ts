@@ -4,6 +4,10 @@ import { ethers } from "ethers";
 const logger = require("../utils/logger");
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const Todo = require("../models/Todo");
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const SyncState = require("../models/SyncState");
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const upsertTaskFromChain = require("./taskCache");
 const {
   networks,
   contractAddresses,
@@ -93,15 +97,11 @@ class BlockchainService {
   private consecutiveFailures: Record<number, number> = {};
   private readonly maxConsecutiveFailures: number = 3;
 
-  private filterErrorCount: Record<number, number> = {};
-  private lastFilterErrorTime: Record<number, number> = {};
+  private shuttingDown = false;
+  private reconnectTimers: Record<number, NodeJS.Timeout> = {};
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private syncMonitor: any = null;
-
-  private globalErrorHandlerInstalled: boolean = false;
-  private lastFilterErrorLogTime: number = 0;
-  private lastConsoleErrorSuppression: number = 0;
 
   constructor() {
     this.maxReconnectAttempts =
@@ -110,101 +110,10 @@ class BlockchainService {
       parseInt(process.env.RECONNECT_BASE_DELAY ?? "") || 5000;
     this.heartbeatInterval =
       parseInt(process.env.HEARTBEAT_INTERVAL ?? "") || 60000;
-
-    // Install global handler for ethers.js FilterIdEventSubscriber errors
-    this.installGlobalErrorHandler();
-  }
-
-  /**
-   * Install a process-level error handler to catch ethers.js FilterIdEventSubscriber errors
-   * These errors occur when Hardhat returns malformed filter responses
-   */
-  installGlobalErrorHandler(): void {
-    if (this.globalErrorHandlerInstalled) {
-      return;
-    }
-
-    const errorHandler = (error: unknown): boolean => {
-      const errorMessage =
-        error && typeof error === "object" && "message" in error
-          ? (error as Error).message.toLowerCase()
-          : "";
-      const stackTrace =
-        error && typeof error === "object" && "stack" in error
-          ? ((error as Error).stack ?? "")
-          : "";
-
-      const isEthersError =
-        errorMessage.includes("results is not iterable") ||
-        errorMessage.includes("cannot read properties of undefined") ||
-        errorMessage.includes("cannot read property") ||
-        stackTrace.includes("FilterIdEventSubscriber") ||
-        stackTrace.includes("subscriber-filterid");
-
-      if (isEthersError) {
-        const now = Date.now();
-        if (now - this.lastFilterErrorLogTime > 10000) {
-          this.lastFilterErrorLogTime = now;
-          logger.warn(
-            "⚠️  Suppressing ethers.js FilterIdEventSubscriber errors (known Hardhat issue)",
-            {
-              error: (error as Error).message,
-              note: "Event listeners are still active. These errors are automatically handled.",
-            },
-          );
-        }
-        return true;
-      }
-
-      return false;
-    };
-
-    process.on("uncaughtException", (error: Error) => {
-      if (!errorHandler(error)) {
-        logger.error("Uncaught exception:", error);
-      }
-    });
-
-    process.on(
-      "unhandledRejection",
-      (reason: unknown, promise: Promise<unknown>) => {
-        if (reason && typeof reason === "object") {
-          if (!errorHandler(reason)) {
-            logger.error("Unhandled rejection:", { reason, promise });
-          }
-        } else {
-          logger.error("Unhandled rejection:", { reason, promise });
-        }
-      },
-    );
-
-    // Override console.error to suppress ethers.js FilterIdEventSubscriber spam
-    const originalConsoleError = console.error;
-    console.error = (...args: unknown[]) => {
-      const errorString = args.join(" ");
-      if (
-        errorString.includes("results is not iterable") ||
-        errorString.includes("FilterIdEventSubscriber")
-      ) {
-        const now = Date.now();
-        if (now - this.lastConsoleErrorSuppression > 30000) {
-          this.lastConsoleErrorSuppression = now;
-          logger.warn(
-            "⚠️  Suppressed ethers.js console.error (known Hardhat issue)",
-          );
-        }
-        return;
-      }
-      originalConsoleError.apply(console, args);
-    };
-
-    this.globalErrorHandlerInstalled = true;
-    logger.info(
-      "✓ Global error handler installed for ethers.js FilterIdEventSubscriber errors",
-    );
   }
 
   async initialize(): Promise<void> {
+    this.shuttingDown = false;
     try {
       for (const [networkKey, network] of Object.entries(
         networks as Record<string, NetworkConfig>,
@@ -240,7 +149,7 @@ class BlockchainService {
           );
           this.contracts[network.chainId] = contract;
 
-          this.startEventListeners(network.chainId);
+          await this.startEventListeners(network.chainId);
           await this.recoverMissedEvents(network.chainId);
 
           logger.info(
@@ -281,7 +190,7 @@ class BlockchainService {
     const rpcs = [network.rpcUrl, network.rpcBackup].filter(Boolean);
 
     if (rpcs.length === 1) {
-      return new ethers.JsonRpcProvider(rpcs[0]);
+      return new ethers.JsonRpcProvider(rpcs[0], network.chainId);
     }
 
     logger.info(
@@ -289,7 +198,7 @@ class BlockchainService {
     );
 
     const providers = rpcs.map((rpc, index) => ({
-      provider: new ethers.JsonRpcProvider(rpc),
+      provider: new ethers.JsonRpcProvider(rpc, network.chainId),
       priority: index + 1,
       stallTimeout: 2000,
       weight: 1,
@@ -332,48 +241,33 @@ class BlockchainService {
         return;
       }
 
-      const lastSynced = await Todo.findOne({ chainId })
-        .sort({ lastSyncedAt: -1 })
-        .select("lastSyncedAt")
-        .lean();
-
       const currentBlock = await provider.getBlockNumber();
 
-      const recoveryDays =
-        process.env.EVENT_RECOVERY_DAYS !== undefined
-          ? parseInt(process.env.EVENT_RECOVERY_DAYS)
-          : 7;
-      const blocksPerDay = this.getBlocksPerDay(chainId);
-      const defaultStartBlock = Math.max(
-        0,
-        currentBlock - blocksPerDay * recoveryDays,
+      const recoveryDays = Number(process.env.EVENT_RECOVERY_DAYS ?? 7);
+      const lookback = Math.floor(
+        this.getBlocksPerDay(chainId) *
+          (Number.isFinite(recoveryDays) && recoveryDays >= 0
+            ? recoveryDays
+            : 7),
       );
-
-      let fromBlock = defaultStartBlock;
-
-      if (lastSynced?.lastSyncedAt) {
-        const secondsSinceLastSync =
-          (Date.now() - new Date(lastSynced.lastSyncedAt).getTime()) / 1000;
-        const blockTime = this.getAverageBlockTime(chainId);
-        const blocksSince = Math.floor(secondsSinceLastSync / blockTime);
-        fromBlock = Math.max(
-          defaultStartBlock,
-          currentBlock - blocksSince - 100,
-        );
-      }
-
-      if (currentBlock - fromBlock < 10) {
-        logger.info(
-          `✓ Chain ${chainId} is up to date, no event recovery needed`,
-        );
-        return;
-      }
+      const state = await SyncState.findOne({ chainId })
+        .select("lastSyncedBlock")
+        .lean();
+      // The lookback only seeds a new chain. A durable checkpoint must survive
+      // longer downtime, even if a manual task sync ran more recently.
+      const fromBlock =
+        state && state.lastSyncedBlock <= currentBlock
+          ? Math.max(
+              0,
+              state.lastSyncedBlock - (this.confirmations[chainId] ?? 12),
+            )
+          : Math.max(0, currentBlock - lookback);
 
       logger.info(
         `🔄 Recovering events for chain ${chainId} from block ${fromBlock} to ${currentBlock}...`,
       );
 
-      await this.resyncFromBlock(chainId, fromBlock);
+      if (!(await this.resyncFromBlock(chainId, fromBlock))) return;
 
       logger.info(`✓ Event recovery completed for chain ${chainId}`);
     } catch (error) {
@@ -619,12 +513,13 @@ class BlockchainService {
     }
 
     try {
+      let timer: NodeJS.Timeout | undefined;
       const blockNumber = await Promise.race([
         provider.getBlockNumber(),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error("Provider timeout")), 5000),
-        ),
-      ]);
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Provider timeout")), 5000);
+        }),
+      ]).finally(() => clearTimeout(timer));
 
       const listenersActive = this.eventListenersActive[chainId];
       const lastBlock = this.lastProcessedBlock[chainId];
@@ -675,21 +570,6 @@ class BlockchainService {
         }
 
         this.lastHeartbeat[chainId] = new Date();
-
-        const checkCount = Math.floor(
-          (Date.now() - (this.lastHeartbeat[chainId]?.getTime() ?? 0)) /
-            this.heartbeatInterval,
-        );
-        if (checkCount % 10 === 0) {
-          logger.info(`💓 Health check passed for chain ${chainId}:`, {
-            blockNumber,
-            lastProcessedBlock: lastBlock,
-            listenersActive,
-            uptime: this.lastHeartbeat[chainId]
-              ? `${Math.floor((Date.now() - this.lastHeartbeat[chainId].getTime()) / 60000)} minutes`
-              : "N/A",
-          });
-        }
       }
     } catch (error) {
       const err = error as Error;
@@ -726,7 +606,7 @@ class BlockchainService {
     try {
       const contract = this.contracts[chainId];
       if (contract) {
-        contract.removeAllListeners();
+        await contract.removeAllListeners();
         logger.info(`Removed old listeners for chain ${chainId}`);
       }
 
@@ -760,23 +640,25 @@ class BlockchainService {
       const handlers = this.eventHandlers[chainId];
 
       if (handlers.taskCreated)
-        contract.off("TaskCreated", handlers.taskCreated);
+        await contract.off("TaskCreated", handlers.taskCreated);
       if (handlers.taskCompleted)
-        contract.off("TaskCompleted", handlers.taskCompleted);
+        await contract.off("TaskCompleted", handlers.taskCompleted);
       if (handlers.taskDeleted)
-        contract.off("TaskDeleted", handlers.taskDeleted);
+        await contract.off("TaskDeleted", handlers.taskDeleted);
       if (handlers.taskRestored)
-        contract.off("TaskRestored", handlers.taskRestored);
+        await contract.off("TaskRestored", handlers.taskRestored);
       if (handlers.taskUpdated)
-        contract.off("TaskUpdated", handlers.taskUpdated);
+        await contract.off("TaskUpdated", handlers.taskUpdated);
 
-      if (handlers.providerError) provider.off("error", handlers.providerError);
-      if (handlers.blockUpdate) provider.off("block", handlers.blockUpdate);
+      if (handlers.providerError)
+        await provider.off("error", handlers.providerError);
+      if (handlers.blockUpdate)
+        await provider.off("block", handlers.blockUpdate);
 
       logger.info(`🗑️  Removed old event listeners for chain ${chainId}`);
     }
 
-    this.eventListenersActive[chainId] = true;
+    this.eventListenersActive[chainId] = false;
 
     try {
       this.lastProcessedBlock[chainId] = await provider.getBlockNumber();
@@ -848,11 +730,6 @@ class BlockchainService {
         try {
           logger.info(`[${chainId}] TaskCreated event:`, {
             taskId: taskId.toString(),
-            owner,
-            description,
-            dueDate: dueDate
-              ? new Date(Number(dueDate) * 1000).toISOString()
-              : null,
             blockNumber: event.log.blockNumber,
           });
 
@@ -884,7 +761,7 @@ class BlockchainService {
         try {
           logger.info(`[${chainId}] TaskCompleted event:`, {
             taskId: taskId.toString(),
-            timestamp,
+            timestamp: timestamp.toString(),
             blockNumber: event.log.blockNumber,
           });
 
@@ -899,7 +776,7 @@ class BlockchainService {
       },
 
       taskDeleted: async (...args: unknown[]) => {
-        const [taskId, , , event] = args as [
+        const [taskId, , timestamp, event] = args as [
           bigint,
           string,
           bigint,
@@ -911,7 +788,7 @@ class BlockchainService {
             blockNumber: event.log.blockNumber,
           });
 
-          await this.syncTaskDeleted(chainId, taskId);
+          await this.syncTaskDeleted(chainId, taskId, timestamp);
         } catch (error) {
           const err = error as Error;
           logger.error(`Error handling TaskDeleted event:`, {
@@ -956,8 +833,6 @@ class BlockchainService {
         try {
           logger.info(`[${chainId}] TaskUpdated event:`, {
             taskId: taskId.toString(),
-            oldDescription,
-            newDescription,
             blockNumber: event.log.blockNumber,
           });
 
@@ -979,8 +854,8 @@ class BlockchainService {
 
     this.eventHandlers[chainId] = handlers;
 
-    provider.on("error", handlers.providerError!);
-    provider.on("block", handlers.blockUpdate!);
+    await provider.on("error", handlers.providerError!);
+    await provider.on("block", handlers.blockUpdate!);
 
     // Add WebSocket disconnect handling (if applicable)
     const providerWithWs = provider as ethers.JsonRpcProvider & {
@@ -1001,46 +876,13 @@ class BlockchainService {
     }
 
     try {
-      const wrapHandler = (
-        handlerFn: (...args: unknown[]) => Promise<void>,
-        eventName: string,
-      ) => {
-        return async (...args: unknown[]) => {
-          try {
-            await handlerFn(...args);
-          } catch (error) {
-            const err = error as Error;
-            logger.error(
-              `Error in ${eventName} handler for chain ${chainId}:`,
-              {
-                error: err.message,
-                stack: err.stack,
-              },
-            );
-          }
-        };
-      };
-
-      contract.on(
-        "TaskCreated",
-        wrapHandler(handlers.taskCreated!, "TaskCreated"),
-      );
-      contract.on(
-        "TaskCompleted",
-        wrapHandler(handlers.taskCompleted!, "TaskCompleted"),
-      );
-      contract.on(
-        "TaskDeleted",
-        wrapHandler(handlers.taskDeleted!, "TaskDeleted"),
-      );
-      contract.on(
-        "TaskRestored",
-        wrapHandler(handlers.taskRestored!, "TaskRestored"),
-      );
-      contract.on(
-        "TaskUpdated",
-        wrapHandler(handlers.taskUpdated!, "TaskUpdated"),
-      );
+      // Register the same function references used by off() on restart.
+      await contract.on("TaskCreated", handlers.taskCreated!);
+      await contract.on("TaskCompleted", handlers.taskCompleted!);
+      await contract.on("TaskDeleted", handlers.taskDeleted!);
+      await contract.on("TaskRestored", handlers.taskRestored!);
+      await contract.on("TaskUpdated", handlers.taskUpdated!);
+      this.eventListenersActive[chainId] = true;
 
       logger.info(`✓ Event listeners started for chainId: ${chainId}`);
     } catch (error) {
@@ -1061,19 +903,20 @@ class BlockchainService {
     timestamp: bigint,
     transactionHash: string,
     dueDate: bigint,
-  ): Promise<void> {
+  ): Promise<boolean> {
     try {
       const blockchainId = taskId.toString();
-      logger.info(
-        `[DEBUG] Attempting to sync TaskCreated: ${blockchainId} on chain ${chainId}`,
-      );
 
       const existing = await Todo.findByBlockchainId(chainId, blockchainId);
       if (existing) {
-        logger.info(`Task ${blockchainId} already synced on chain ${chainId}`);
-        return;
+        if (existing.owner && existing.owner !== owner.toLowerCase())
+          return false;
+        if (transactionHash && existing.transactionHash === "") {
+          existing.transactionHash = transactionHash;
+          await existing.save();
+        }
+        return true;
       }
-      logger.info(`[DEBUG] No existing todo found, creating new one`);
 
       // Resolve IPFS CID to plain text if applicable
       const resolved = await resolveIpfsDescription(description);
@@ -1095,44 +938,33 @@ class BlockchainService {
         syncStatus,
       });
 
-      logger.info(`[DEBUG] Todo object created, calling save()...`);
-      logger.info(`[DEBUG] Todo data:`, {
-        blockchainId,
-        chainId,
-        transactionHash,
-        owner: owner.toLowerCase(),
-        description,
-      });
-
-      const savedTodo = await todo.save();
-      logger.info(`[DEBUG] Todo saved successfully! ID: ${savedTodo._id}`);
-
-      const verification = await Todo.findByBlockchainId(chainId, blockchainId);
-      if (verification) {
-        logger.info(
-          `[DEBUG] ✓ Verification successful - todo found in DB after save`,
-        );
-      } else {
-        logger.error(
-          `[DEBUG] ❌ Verification FAILED - todo NOT found in DB after save!`,
-        );
-      }
-
+      await todo.save();
       logger.info(`✓ Synced TaskCreated: ${blockchainId} on chain ${chainId}`);
+      return true;
     } catch (error) {
       const err = error as Error;
       logger.error("Error syncing TaskCreated:", {
         error: err.message,
         stack: err.stack,
       });
+      return false;
     }
+  }
+
+  // A recovery window may start after the corresponding TaskCreated event.
+  private async recoverMissingTask(
+    chainId: number,
+    id: string,
+  ): Promise<boolean> {
+    const task = await this.contracts[chainId].getTask(id);
+    return Boolean(await upsertTaskFromChain(chainId, id, task));
   }
 
   async syncTaskCompleted(
     chainId: number,
     taskId: bigint,
     timestamp: bigint,
-  ): Promise<void> {
+  ): Promise<boolean> {
     try {
       const blockchainId = taskId.toString();
       const todo = await Todo.findByBlockchainId(chainId, blockchainId);
@@ -1141,23 +973,29 @@ class BlockchainService {
         logger.error(
           `Todo ${blockchainId} not found for completion on chain ${chainId}`,
         );
-        return;
+        return await this.recoverMissingTask(chainId, blockchainId);
       }
 
       await todo.markAsCompleted(new Date(Number(timestamp) * 1000));
       logger.info(
         `✓ Synced TaskCompleted: ${blockchainId} on chain ${chainId}`,
       );
+      return true;
     } catch (error) {
       const err = error as Error;
       logger.error("Error syncing TaskCompleted:", {
         error: err.message,
         stack: err.stack,
       });
+      return false;
     }
   }
 
-  async syncTaskDeleted(chainId: number, taskId: bigint): Promise<void> {
+  async syncTaskDeleted(
+    chainId: number,
+    taskId: bigint,
+    timestamp?: bigint,
+  ): Promise<boolean> {
     try {
       const blockchainId = taskId.toString();
       const todo = await Todo.findByBlockchainId(chainId, blockchainId);
@@ -1166,21 +1004,25 @@ class BlockchainService {
         logger.error(
           `Todo ${blockchainId} not found for deletion on chain ${chainId}`,
         );
-        return;
+        return await this.recoverMissingTask(chainId, blockchainId);
       }
 
-      await todo.markAsDeleted();
+      await todo.markAsDeleted(
+        timestamp ? new Date(Number(timestamp) * 1000) : undefined,
+      );
       logger.info(`✓ Synced TaskDeleted: ${blockchainId} on chain ${chainId}`);
+      return true;
     } catch (error) {
       const err = error as Error;
       logger.error("Error syncing TaskDeleted:", {
         error: err.message,
         stack: err.stack,
       });
+      return false;
     }
   }
 
-  async syncTaskRestored(chainId: number, taskId: bigint): Promise<void> {
+  async syncTaskRestored(chainId: number, taskId: bigint): Promise<boolean> {
     try {
       const blockchainId = taskId.toString();
       const todo = await Todo.findByBlockchainId(chainId, blockchainId);
@@ -1189,17 +1031,19 @@ class BlockchainService {
         logger.error(
           `Todo ${blockchainId} not found for restoration on chain ${chainId}`,
         );
-        return;
+        return await this.recoverMissingTask(chainId, blockchainId);
       }
 
       await todo.markAsRestored();
       logger.info(`✓ Synced TaskRestored: ${blockchainId} on chain ${chainId}`);
+      return true;
     } catch (error) {
       const err = error as Error;
       logger.error("Error syncing TaskRestored:", {
         error: err.message,
         stack: err.stack,
       });
+      return false;
     }
   }
 
@@ -1208,7 +1052,7 @@ class BlockchainService {
     taskId: bigint,
     oldDescription: string,
     newDescription: string,
-  ): Promise<void> {
+  ): Promise<boolean> {
     try {
       const blockchainId = taskId.toString();
       const todo = await Todo.findByBlockchainId(chainId, blockchainId);
@@ -1217,7 +1061,7 @@ class BlockchainService {
         logger.error(
           `Todo ${blockchainId} not found for update on chain ${chainId}`,
         );
-        return;
+        return await this.recoverMissingTask(chainId, blockchainId);
       }
 
       // Resolve IPFS CID to plain text if applicable
@@ -1225,17 +1069,18 @@ class BlockchainService {
       todo.description = resolved.text;
       todo.ipfsCid = resolved.cid;
       todo.lastSyncedAt = new Date();
-      if (resolved.cid && resolved.text === newDescription) {
-        todo.syncStatus = "error"; // CID resolution failed
-      }
+      todo.syncStatus =
+        resolved.cid && resolved.text === newDescription ? "error" : "synced";
       await todo.save();
       logger.info(`✓ Synced TaskUpdated: ${blockchainId} on chain ${chainId}`);
+      return true;
     } catch (error) {
       const err = error as Error;
       logger.error("Error syncing TaskUpdated:", {
         error: err.message,
         stack: err.stack,
       });
+      return false;
     }
   }
 
@@ -1303,26 +1148,10 @@ class BlockchainService {
   async shutdown(): Promise<void> {
     logger.info("Shutting down blockchain service...");
 
-    if (this.syncMonitor) {
-      this.syncMonitor.stop();
-    }
-
+    this.shuttingDown = true;
     this.stopHeartbeat();
-
-    for (const [chainId, contract] of Object.entries(this.contracts)) {
-      try {
-        if (contract) {
-          contract.removeAllListeners();
-          logger.info(`Removed listeners for chain ${chainId}`);
-        }
-      } catch (error) {
-        logger.error(`Error removing listeners for chain ${chainId}:`, {
-          error: (error as Error).message,
-        });
-      }
-    }
-
-    this.initialized = false;
+    await this.syncMonitor?.stop();
+    await this.cleanup();
     logger.info("✓ Blockchain service shutdown complete");
   }
 
@@ -1330,6 +1159,14 @@ class BlockchainService {
     chainId: number,
     errorType: string = "UNKNOWN",
   ): Promise<void> {
+    if (this.shuttingDown) return;
+    if (this.reconnectTimers[chainId]) {
+      logger.debug(
+        `Reconnect already scheduled for chain ${chainId}, skipping duplicate timer`,
+      );
+      return;
+    }
+
     if (!this.reconnectAttempts[chainId]) {
       this.reconnectAttempts[chainId] = 0;
     }
@@ -1357,7 +1194,8 @@ class BlockchainService {
       `🔄 Attempting to reconnect to chain ${chainId} due to ${errorType} (attempt ${this.reconnectAttempts[chainId]}/${this.maxReconnectAttempts}) in ${actualDelay}ms...`,
     );
 
-    setTimeout(async () => {
+    this.reconnectTimers[chainId] = setTimeout(async () => {
+      delete this.reconnectTimers[chainId];
       try {
         const network = Object.values(
           networks as Record<string, NetworkConfig>,
@@ -1374,10 +1212,11 @@ class BlockchainService {
 
         const oldContract = this.contracts[chainId];
         if (oldContract) {
-          oldContract.removeAllListeners();
+          await oldContract.removeAllListeners();
           logger.info(`Removed old event listeners for chain ${chainId}`);
         }
 
+        if (this.shuttingDown) return;
         if (errorType === "FILTER_ERROR") {
           logger.info(
             `Reusing existing provider for filter error recovery on chain ${chainId}`,
@@ -1388,6 +1227,11 @@ class BlockchainService {
             `Creating new provider for chain ${chainId} due to ${errorType}`,
           );
 
+          const oldProvider = this.providers[chainId];
+          await oldProvider?.removeAllListeners();
+          oldProvider?.destroy();
+          if (this.shuttingDown) return;
+          delete this.eventHandlers[chainId];
           const provider = this.createResilientProvider(network);
           this.providers[chainId] = provider;
 
@@ -1404,6 +1248,7 @@ class BlockchainService {
           await this.startEventListeners(chainId);
         }
 
+        await this.recoverMissedEvents(chainId);
         this.reconnectAttempts[chainId] = 0;
 
         logger.info(
@@ -1487,96 +1332,93 @@ class BlockchainService {
     }
   }
 
-  async resyncFromBlock(chainId: number, fromBlock: number): Promise<void> {
+  async resyncFromBlock(
+    chainId: number,
+    fromBlock: number,
+    toBlock?: number,
+  ): Promise<boolean> {
     try {
       const contract = this.contracts[chainId];
       if (!contract) {
         logger.error(`Contract not found for chain ${chainId}`);
-        return;
+        return false;
       }
+      const currentBlock =
+        toBlock ?? (await this.providers[chainId].getBlockNumber());
+      const chunkSize = Math.max(
+        1,
+        parseInt(process.env.LOG_CHUNK_SIZE ?? "") || 2000,
+      );
+      const names = [
+        "TaskCreated",
+        "TaskCompleted",
+        "TaskDeleted",
+        "TaskRestored",
+        "TaskUpdated",
+      ] as const;
 
-      logger.info(
-        `Resyncing events from block ${fromBlock} on chain ${chainId}`,
-      );
+      for (let start = fromBlock; start <= currentBlock; start += chunkSize) {
+        const end = Math.min(start + chunkSize - 1, currentBlock);
+        const logs = [];
+        for (const name of names) {
+          const events = await contract.queryFilter(
+            contract.filters[name](),
+            start,
+            end,
+          );
+          for (const event of events)
+            logs.push({ name, event: event as ethers.EventLog });
+        }
 
-      const provider = this.providers[chainId];
-      const currentBlock = await provider.getBlockNumber();
-
-      const filter = contract.filters;
-
-      const createdEvents = await contract.queryFilter(
-        filter.TaskCreated(),
-        fromBlock,
-        currentBlock,
-      );
-      const completedEvents = await contract.queryFilter(
-        filter.TaskCompleted(),
-        fromBlock,
-        currentBlock,
-      );
-      const deletedEvents = await contract.queryFilter(
-        filter.TaskDeleted(),
-        fromBlock,
-        currentBlock,
-      );
-      const restoredEvents = await contract.queryFilter(
-        filter.TaskRestored(),
-        fromBlock,
-        currentBlock,
-      );
-      const updatedEvents = await contract.queryFilter(
-        filter.TaskUpdated(),
-        fromBlock,
-        currentBlock,
-      );
-
-      logger.info(
-        `Found ${createdEvents.length} created, ${completedEvents.length} completed, ${deletedEvents.length} deleted, ${restoredEvents.length} restored, ${updatedEvents.length} updated events to resync`,
-      );
-
-      for (const event of createdEvents) {
-        const [taskId, owner, description, timestamp, dueDate] = (
-          event as ethers.EventLog
-        ).args;
-        await this.syncTaskCreated(
-          chainId,
-          taskId,
-          owner,
-          description,
-          timestamp,
-          event.transactionHash,
-          dueDate,
+        // Deletes and restores can alternate even within a single block.
+        logs.sort(
+          (a, b) =>
+            a.event.blockNumber - b.event.blockNumber ||
+            a.event.index - b.event.index,
         );
-      }
+        for (const { name, event } of logs) {
+          const [id, owner, value, nextValue, dueDate] = event.args;
+          let saved;
+          switch (name) {
+            case "TaskCreated":
+              saved = await this.syncTaskCreated(
+                chainId,
+                id,
+                owner,
+                value,
+                nextValue,
+                event.transactionHash,
+                dueDate,
+              );
+              break;
+            case "TaskCompleted":
+              saved = await this.syncTaskCompleted(chainId, id, value);
+              break;
+            case "TaskDeleted":
+              saved = await this.syncTaskDeleted(chainId, id, value);
+              break;
+            case "TaskRestored":
+              saved = await this.syncTaskRestored(chainId, id);
+              break;
+            case "TaskUpdated":
+              saved = await this.syncTaskUpdated(chainId, id, value, nextValue);
+              break;
+          }
+          if (saved === false)
+            throw new Error(`Failed to apply ${name} for task ${id}`);
+        }
 
-      for (const event of completedEvents) {
-        const [taskId, , timestamp] = (event as ethers.EventLog).args;
-        await this.syncTaskCompleted(chainId, taskId, timestamp);
+        // A manual range must never advance the automatic recovery cursor.
+        if (toBlock === undefined) {
+          await SyncState.findOneAndUpdate(
+            { chainId },
+            { $set: { lastSyncedBlock: end } },
+            { upsert: true },
+          );
+        }
       }
-
-      for (const event of deletedEvents) {
-        const [taskId] = (event as ethers.EventLog).args;
-        await this.syncTaskDeleted(chainId, taskId);
-      }
-
-      for (const event of restoredEvents) {
-        const [taskId] = (event as ethers.EventLog).args;
-        await this.syncTaskRestored(chainId, taskId);
-      }
-
-      for (const event of updatedEvents) {
-        const [taskId, , oldDescription, newDescription] = (
-          event as ethers.EventLog
-        ).args;
-        await this.syncTaskUpdated(
-          chainId,
-          taskId,
-          oldDescription,
-          newDescription,
-        );
-      }
-
       logger.info(`✓ Resync completed for chain ${chainId}`);
+      return true;
     } catch (error) {
       const err = error as Error;
       logger.error(
@@ -1586,19 +1428,45 @@ class BlockchainService {
           stack: err.stack,
         },
       );
+      return false;
     }
   }
 
   async cleanup(): Promise<void> {
     logger.info("Cleaning up blockchain service...");
+    for (const [chainId, timer] of Object.entries(this.reconnectTimers)) {
+      clearTimeout(timer);
+      delete this.reconnectTimers[parseInt(chainId)];
+    }
     for (const chainId of Object.keys(this.eventListenersActive)) {
       this.eventListenersActive[parseInt(chainId)] = false;
     }
-    for (const contract of Object.values(this.contracts)) {
-      contract.removeAllListeners();
+    for (const [chainId, contract] of Object.entries(this.contracts)) {
+      try {
+        if (contract) {
+          await contract.removeAllListeners();
+          logger.info(`Removed listeners for chain ${chainId}`);
+        }
+      } catch (error) {
+        logger.error(`Error removing listeners for chain ${chainId}:`, {
+          error: (error as Error).message,
+        });
+      }
     }
-    for (const provider of Object.values(this.providers)) {
-      provider.removeAllListeners();
+    for (const [chainId, provider] of Object.entries(this.providers)) {
+      try {
+        if (provider) {
+          await provider.removeAllListeners();
+          provider.destroy?.();
+        }
+      } catch (error) {
+        logger.error(
+          `Error removing provider listeners for chain ${chainId}:`,
+          {
+            error: (error as Error).message,
+          },
+        );
+      }
     }
     this.initialized = false;
   }

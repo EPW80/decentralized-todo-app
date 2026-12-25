@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useWeb3 } from '../contexts/Web3Context';
 import { blockchainService } from '../services/blockchain';
+import { apiService } from '../services/api';
 import { HexagonPattern, DigitalGrid, BlockchainBorder } from './patterns';
 import { getNetworkTheme } from '../config/networkThemes';
 import { getExplorerTxUrl } from '../config/chains';
@@ -22,7 +23,7 @@ const TodoItem: React.FC<TodoItemProps> = ({
   onOptimisticUpdate,
   onOptimisticRevert
 }) => {
-  const { provider, chainId } = useWeb3();
+  const { provider, chainId, switchNetwork } = useWeb3();
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [localTodo, setLocalTodo] = useState<Todo>(todo);
@@ -80,14 +81,28 @@ const TodoItem: React.FC<TodoItemProps> = ({
     });
   };
 
+  const syncAfterTx = async () => {
+    try {
+      await apiService.syncTodoFromBlockchain(todo.chainId, todo.blockchainId);
+    } catch {
+      // Background event listener or SyncMonitor will reconcile if immediate sync fails
+    }
+    onTodoUpdated();
+  };
+
   const handleComplete = async () => {
     if (!provider || !chainId) {
       setError('Please connect your wallet');
       return;
     }
 
+    if (chainId !== todo.chainId) {
+      setError(`Please switch to ${todoNetworkTheme.name} to complete this task`);
+      return;
+    }
+
     // Prevent duplicate clicks or completing already completed tasks
-    if (isProcessing || localTodo.completed) {
+    if (isProcessing || localTodo.completed || localTodo.deleted) {
       return;
     }
 
@@ -110,12 +125,8 @@ const TodoItem: React.FC<TodoItemProps> = ({
     }
 
     try {
-      await blockchainService.completeTask(provider, chainId, todo.blockchainId);
-
-      // Wait for backend to sync (increased to 4s to ensure event is processed)
-      setTimeout(() => {
-        onTodoUpdated();
-      }, 4000);
+      await blockchainService.completeTask(provider, todo.chainId, todo.blockchainId);
+      await syncAfterTx();
     } catch (err: unknown) {
       console.error('Error completing task:', err);
       setError(toErrorMessage(err) || 'Failed to complete task');
@@ -133,6 +144,11 @@ const TodoItem: React.FC<TodoItemProps> = ({
   const handleDelete = async () => {
     if (!provider || !chainId) {
       setError('Please connect your wallet');
+      return;
+    }
+
+    if (chainId !== todo.chainId) {
+      setError(`Please switch to ${todoNetworkTheme.name} to delete this task`);
       return;
     }
 
@@ -162,12 +178,8 @@ const TodoItem: React.FC<TodoItemProps> = ({
     }
 
     try {
-      await blockchainService.deleteTask(provider, chainId, todo.blockchainId);
-
-      // Wait for backend to sync (increased to 4s to ensure event is processed)
-      setTimeout(() => {
-        onTodoUpdated();
-      }, 4000);
+      await blockchainService.deleteTask(provider, todo.chainId, todo.blockchainId);
+      await syncAfterTx();
     } catch (err: unknown) {
       console.error('Error deleting task:', err);
       setError(toErrorMessage(err) || 'Failed to delete task');
@@ -183,6 +195,10 @@ const TodoItem: React.FC<TodoItemProps> = ({
   };
 
   const handleEdit = () => {
+    if (isOnDifferentNetwork) {
+      setError(`Please switch to ${todoNetworkTheme.name} to edit this task`);
+      return;
+    }
     setIsEditing(true);
     setEditDescription(localTodo.description);
   };
@@ -196,6 +212,11 @@ const TodoItem: React.FC<TodoItemProps> = ({
   const handleSaveEdit = async () => {
     if (!provider || !chainId) {
       setError('Please connect your wallet');
+      return;
+    }
+
+    if (chainId !== todo.chainId) {
+      setError(`Please switch to ${todoNetworkTheme.name} to update this task`);
       return;
     }
 
@@ -225,12 +246,9 @@ const TodoItem: React.FC<TodoItemProps> = ({
     }
 
     try {
-      await blockchainService.updateTask(provider, chainId, todo.blockchainId, trimmedDescription);
+      await blockchainService.updateTask(provider, todo.chainId, todo.blockchainId, trimmedDescription);
       setIsEditing(false);
-
-      setTimeout(() => {
-        onTodoUpdated();
-      }, 4000);
+      await syncAfterTx();
     } catch (err: unknown) {
       console.error('Error updating task:', err);
       setError(toErrorMessage(err) || 'Failed to update task');
@@ -247,6 +265,11 @@ const TodoItem: React.FC<TodoItemProps> = ({
   const handleRestore = async () => {
     if (!provider || !chainId) {
       setError('Please connect your wallet');
+      return;
+    }
+
+    if (chainId !== todo.chainId) {
+      setError(`Please switch to ${todoNetworkTheme.name} to restore this task`);
       return;
     }
 
@@ -267,11 +290,8 @@ const TodoItem: React.FC<TodoItemProps> = ({
     }
 
     try {
-      await blockchainService.restoreTask(provider, chainId, todo.blockchainId);
-
-      setTimeout(() => {
-        onTodoUpdated();
-      }, 4000);
+      await blockchainService.restoreTask(provider, todo.chainId, todo.blockchainId);
+      await syncAfterTx();
     } catch (err: unknown) {
       console.error('Error restoring task:', err);
       setError(toErrorMessage(err) || 'Failed to restore task');
@@ -352,7 +372,7 @@ const TodoItem: React.FC<TodoItemProps> = ({
                 type="checkbox"
                 checked={localTodo.completed}
                 onChange={handleComplete}
-                disabled={isProcessing || localTodo.completed}
+                disabled={isProcessing || localTodo.completed || localTodo.deleted}
                 className="peer w-6 h-6 rounded-lg border-2 disabled:opacity-50 cursor-pointer transition-all"
                 style={{
                   borderColor: todoNetworkTheme.primaryColor,
@@ -377,6 +397,7 @@ const TodoItem: React.FC<TodoItemProps> = ({
                   <input
                     ref={editInputRef}
                     type="text"
+                    maxLength={500}
                     value={editDescription}
                     onChange={(e) => setEditDescription(e.target.value)}
                     onKeyDown={handleKeyDown}
@@ -474,14 +495,19 @@ const TodoItem: React.FC<TodoItemProps> = ({
                   {todoNetworkTheme.name}
                 </span>
 
-                {/* Different network warning */}
+                {/* Different network warning with quick-switch button */}
                 {isOnDifferentNetwork && (
-                  <span className="text-xs font-medium px-2.5 py-1 rounded-lg bg-yellow-100 text-yellow-800 border border-yellow-300 flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => switchNetwork(todo.chainId)}
+                    className="text-xs font-medium px-2.5 py-1 rounded-lg bg-yellow-100 hover:bg-yellow-200 text-yellow-800 border border-yellow-300 flex items-center gap-1 transition-colors"
+                    title={`Switch wallet to ${todoNetworkTheme.name}`}
+                  >
                     <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 20 20">
                       <path fillRule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
                     </svg>
-                    Wrong Network
-                  </span>
+                    Switch to {todoNetworkTheme.name}
+                  </button>
                 )}
 
                 <span

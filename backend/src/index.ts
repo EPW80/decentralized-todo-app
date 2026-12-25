@@ -10,6 +10,8 @@ import cors from "cors";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import http from "http";
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const Todo = require("./models/Todo");
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const connectDB = require("./config/database");
@@ -20,9 +22,9 @@ const authRoutes = require("./routes/authRoutes");
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const todoRoutes = require("./routes/todoRoutes");
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const healthRoutes = require("./routes/healthRoutes");
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 const ipfsRoutes = require("./routes/ipfsRoutes");
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const healthRoutes = require("./routes/healthRoutes");
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const errorHandler = require("./middleware/errorHandler");
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -99,9 +101,9 @@ app.use("/api/", standardLimiter);
 app.use("/api/health", healthRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/todos", todoRoutes);
+app.use("/api/ipfs", ipfsRoutes);
 
 // Error handling middleware (must be last)
-app.use("/api/ipfs", ipfsRoutes);
 app.use(errorHandler);
 
 // Initialize application
@@ -111,6 +113,7 @@ const startServer = async (): Promise<void> => {
   try {
     // Connect to MongoDB
     await connectDB();
+    await Todo.removeLegacyErrorTTL();
     logger.info("✓ MongoDB connected successfully");
 
     // Initialize blockchain service (connect to networks and start event listeners)
@@ -154,14 +157,16 @@ async function gracefulShutdown(signal: string): Promise<void> {
   try {
     // Stop accepting new requests
     if (server) {
-      server.close(() => {
-        logger.info("✓ HTTP server closed");
+      const activeServer = server;
+      await new Promise<void>((resolve, reject) => {
+        activeServer.close((error) => (error ? reject(error) : resolve()));
       });
+      logger.info("✓ HTTP server closed");
     }
 
-    // Cleanup blockchain listeners
+    // Cleanup blockchain listeners, heartbeat, SyncMonitor, and reconnect timers
     logger.info("Cleaning up blockchain service...");
-    await blockchainService.cleanup();
+    await blockchainService.shutdown();
 
     // Close MongoDB connection
     logger.info("Closing MongoDB connection...");

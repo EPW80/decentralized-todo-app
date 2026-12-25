@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useWeb3 } from '../contexts/Web3Context';
 import { apiService } from '../services/api';
-import { blockchainService } from '../services/blockchain';
 import TodoItem from './TodoItem';
 import AddTodoForm from './AddTodoForm';
 import LoadingSpinner from './LoadingSpinner';
@@ -10,95 +9,82 @@ import { HexagonPattern, NetworkNodes, DigitalGrid, ChainLinkPattern } from './p
 import type { Todo, UserStats } from '../types/todo';
 
 const TodoList: React.FC = () => {
-  const { address, isConnected, provider, chainId } = useWeb3();
+  const { address, chainId, isConnected } = useWeb3();
+  return <WalletTodos key={`${isConnected}-${address}-${chainId}`} />;
+};
+
+const WalletTodos: React.FC = () => {
+  const { address, isConnected, chainId } = useWeb3();
+  const [revision, setRevision] = useState(0);
+  const [query, setQuery] = useState('');
+  const [syncWarning, setSyncWarning] = useState<string | null>(null);
   const [todos, setTodos] = useState<Todo[]>([]);
   const [stats, setStats] = useState<UserStats | null>(null);
   const [loading, setLoading] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [filter, setFilter] = useState<'all' | 'active' | 'completed'>('all');
+  const [filter, setFilter] = useState<'all' | 'active' | 'completed' | 'deleted'>('all');
+  const [search, setSearch] = useState('');
+  const [dueFilter, setDueFilter] = useState<'all' | 'overdue' | 'today' | 'week'>('all');
+  const [sort, setSort] = useState<'newest' | 'oldest' | 'dueDate' | 'alpha'>('newest');
 
   // Pagination state
   const [page, setPage] = useState(1);
   const [pageSize] = useState(10);
 
-  const fetchTodos = useCallback(async () => {
-    if (!address) return;
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(search.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [search]);
 
+  const includeDeleted = filter === 'deleted';
+  useEffect(() => {
+    if (!isConnected || !address || !chainId) return;
+    let active = true;
     setLoading(true);
     setError(null);
-
-    try {
-      const response = await apiService.getTodosByAddress(address, true, false);
-      if (response.success && response.data) {
-        setTodos(response.data);
-      } else {
-        console.error('Todos fetch failed:', response);
-      }
-    } catch (err: unknown) {
-      if (err instanceof Error) {
-        console.error('Error fetching todos:', err);
-        setError(err.message || 'Failed to fetch todos');
-      } else {
-        console.error('Error fetching todos:', err);
-        setError('Failed to fetch todos');
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [address]);
-
-  const fetchStats = useCallback(async () => {
-    if (!address) return;
-
-    try {
-      const response = await apiService.getUserStats(address);
-      if (response.success && response.data) {
-        setStats(response.data);
-      } else {
-        console.error('Stats fetch failed:', response);
-      }
-    } catch (err) {
-      console.error('Error fetching stats:', err);
-    }
-  }, [address]);
+    apiService.getTodosByAddress(address, true, includeDeleted, {
+      chainId,
+      search: query || undefined,
+      dueFilter: dueFilter !== 'all' ? dueFilter : undefined,
+      sort: sort !== 'newest' ? sort : undefined,
+    }).then((response) => {
+      if (!active) return;
+      if (response.success && response.data) setTodos(response.data);
+      else setError(response.error || 'Failed to fetch todos');
+    }).catch((err) => {
+      if (active) setError(err instanceof Error ? err.message : 'Failed to fetch todos');
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [isConnected, address, chainId, includeDeleted, query, dueFilter, sort, revision]);
 
   useEffect(() => {
-    if (isConnected && address) {
-      fetchTodos();
-      fetchStats();
-    } else {
-      setTodos([]);
-      setStats(null);
-    }
-  }, [address, isConnected, fetchTodos, fetchStats]);
+    if (!isConnected || !address || !chainId) return;
+    let active = true;
+    apiService.getUserStats(address, chainId).then((response) => {
+      if (active) setStats(response.success && response.data ? response.data : null);
+    }).catch(() => {
+      if (active) setStats(null);
+    });
+    return () => { active = false; };
+  }, [isConnected, address, chainId, revision]);
 
-  const handleRefresh = () => {
-    fetchTodos();
-    fetchStats();
-  };
+  const handleRefresh = useCallback(() => setRevision(value => value + 1), []);
 
   const handleResyncFromBlockchain = async () => {
-    if (!provider || !chainId || !address) return;
-
+    if (!chainId || !address) return;
     setIsSyncing(true);
     setError(null);
-
+    setSyncWarning(null);
     try {
-      const taskIds = await blockchainService.getUserTasks(provider, chainId, address);
-
-      for (const taskId of taskIds) {
-        try {
-          await apiService.syncTodoFromBlockchain(chainId, taskId);
-        } catch {
-          // Continue syncing other tasks if one fails
-        }
-      }
-
-      await fetchTodos();
-      await fetchStats();
+      // The backend pages through the authenticated owner's tasks, including trash.
+      const result = await apiService.syncTodosBatchFromBlockchain(chainId);
+      if (!result.success) throw new Error(result.error || 'Resync failed');
+      if (result.skipped) setSyncWarning(`Could not sync ${result.skipped} tasks. Try Resync again.`);
+      handleRefresh();
     } catch (err) {
-      console.error('Resync error:', err);
       setError(err instanceof Error ? err.message : 'Failed to resync from blockchain');
     } finally {
       setIsSyncing(false);
@@ -112,14 +98,10 @@ const TodoList: React.FC = () => {
     ));
   }, []);
 
-  const handleOptimisticRevert = useCallback(() => {
-    // Refetch to get the original state
-    fetchTodos();
-  }, [fetchTodos]);
-
   // Filter todos based on selected filter
   const filteredTodos = useMemo(() => {
     return todos.filter((todo) => {
+      if (filter === 'deleted') return todo.deleted;
       if (filter === 'active') return !todo.completed && !todo.deleted;
       if (filter === 'completed') return todo.completed && !todo.deleted;
       return !todo.deleted;
@@ -135,10 +117,14 @@ const TodoList: React.FC = () => {
   // Calculate total pages
   const totalPages = Math.ceil(filteredTodos.length / pageSize);
 
-  // Reset to page 1 when filter changes
+  useEffect(() => {
+    setPage(current => Math.min(current, Math.max(1, totalPages)));
+  }, [totalPages]);
+
+  // Reset to page 1 when filters change
   useEffect(() => {
     setPage(1);
-  }, [filter]);
+  }, [filter, search, dueFilter, sort]);
 
   if (!isConnected) {
     return (
@@ -331,8 +317,61 @@ const TodoList: React.FC = () => {
               </span>
             </span>
           </button>
+          <button
+            onClick={() => setFilter('deleted')}
+            className={`px-6 py-3 rounded-xl font-semibold transition-all duration-300 transform hover:scale-105 ${filter === 'deleted'
+                ? 'gradient-primary text-white shadow-glow'
+                : 'glass-effect text-gray-700 hover:shadow-glow-sm'
+              }`}
+          >
+            <span className="flex items-center gap-2">
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+              </svg>
+              Trash
+              {includeDeleted && <span className="px-2.5 py-0.5 text-xs font-bold rounded-full bg-white/30">
+                {todos.filter((t) => t.deleted).length}
+              </span>}
+            </span>
+          </button>
         </div>
 
+        {/* Search, Due-Date Filter, and Sort Controls */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6 relative z-10">
+          <input
+            type="search"
+            maxLength={100}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search tasks..."
+            aria-label="Search tasks"
+            className="px-4 py-2.5 rounded-xl glass-effect text-sm text-gray-700 dark:text-gray-200 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-500"
+          />
+          <select
+            value={dueFilter}
+            onChange={(e) => setDueFilter(e.target.value as 'all' | 'overdue' | 'today' | 'week')}
+            aria-label="Filter by due date"
+            className="px-4 py-2.5 rounded-xl glass-effect text-sm text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-purple-500"
+          >
+            <option value="all">All Due Dates</option>
+            <option value="overdue">Overdue</option>
+            <option value="today">Due Today</option>
+            <option value="week">Due in Next 7 Days</option>
+          </select>
+          <select
+            value={sort}
+            onChange={(e) => setSort(e.target.value as 'newest' | 'oldest' | 'dueDate' | 'alpha')}
+            aria-label="Sort tasks"
+            className="px-4 py-2.5 rounded-xl glass-effect text-sm text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-purple-500"
+          >
+            <option value="newest">Newest First</option>
+            <option value="oldest">Oldest First</option>
+            <option value="dueDate">Due Date</option>
+            <option value="alpha">Alphabetical</option>
+          </select>
+        </div>
+
+        {syncWarning && <p role="status" className="mb-4 text-amber-700">{syncWarning}</p>}
         {error && (
           <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4 relative z-10">
             {error}
@@ -372,14 +411,18 @@ const TodoList: React.FC = () => {
                 ? '🎉 Ready to Start!'
                 : filter === 'active'
                   ? '✨ All Caught Up!'
-                  : '🎯 No Completed Tasks Yet'}
+                  : filter === 'deleted'
+                    ? '🗑️ Trash is Empty'
+                    : '🎯 No Completed Tasks Yet'}
             </h3>
             <p className="text-gray-600 text-lg max-w-md mx-auto relative z-10">
               {filter === 'all'
                 ? 'Create your first task above and start managing your todos on the blockchain!'
                 : filter === 'active'
                   ? 'You have no active tasks. Great work! Create a new one or check completed tasks.'
-                  : 'Complete some tasks to see them here. Keep going!'}
+                  : filter === 'deleted'
+                    ? 'Deleted tasks will appear here so you can restore them anytime.'
+                    : 'Complete some tasks to see them here. Keep going!'}
             </p>
           </div>
         ) : (
@@ -395,7 +438,7 @@ const TodoList: React.FC = () => {
                     todo={todo}
                     onTodoUpdated={handleRefresh}
                     onOptimisticUpdate={handleOptimisticUpdate}
-                    onOptimisticRevert={handleOptimisticRevert}
+                    onOptimisticRevert={handleRefresh}
                   />
                 </div>
               ))}

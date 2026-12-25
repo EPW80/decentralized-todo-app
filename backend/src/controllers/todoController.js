@@ -1,6 +1,15 @@
+const upsertTaskFromChain = require("../services/taskCache");
 const Todo = require("../models/Todo");
 const blockchainService = require("../services/blockchainService");
-const { resolveDescription, isIpfsCid } = require("../services/ipfsService");
+const ownerTasks = require("../services/ownerTasks");
+const { isIpfsCid } = require("../services/ipfsService");
+
+const isOwner = (ownerAddress, userAddress) =>
+  Boolean(
+    ownerAddress &&
+    userAddress &&
+    ownerAddress.toLowerCase() === userAddress.toLowerCase(),
+  );
 
 /**
  * Get all todos for a specific address with advanced filtering and sorting
@@ -8,6 +17,7 @@ const { resolveDescription, isIpfsCid } = require("../services/ipfsService");
  * Query params:
  *   - includeCompleted: boolean (default: true)
  *   - includeDeleted: boolean (default: false)
+ *   - chainId: number (optional)
  *   - search: string (searches in description)
  *   - dueFilter: 'overdue' | 'today' | 'week' | 'all'
  *   - sort: 'newest' | 'oldest' | 'dueDate' | 'alpha'
@@ -15,18 +25,30 @@ const { resolveDescription, isIpfsCid } = require("../services/ipfsService");
 const getTodosByAddress = async (req, res, next) => {
   try {
     const { address } = req.params;
-    const { includeCompleted, includeDeleted, search, dueFilter, sort } =
-      req.query;
+    const {
+      includeCompleted,
+      includeDeleted,
+      chainId,
+      search,
+      dueFilter,
+      sort,
+    } = req.query;
+
+    const parsedChainId =
+      chainId !== undefined && chainId !== "" ? Number(chainId) : undefined;
 
     let todos;
 
-    // If advanced filters are used, use the new method
-    if (search || dueFilter || sort) {
+    // If advanced filters are used, use the filtered query method
+    if (search || dueFilter || sort || parsedChainId !== undefined) {
       const filters = {
         includeCompleted: includeCompleted !== "false",
         includeDeleted: includeDeleted === "true",
+        chainId: parsedChainId,
         search,
         dueFilter,
+        dueStart: req.query.dueStart,
+        dueEnd: req.query.dueEnd,
         sort,
       };
       todos = await Todo.findByOwnerWithFilters(address, filters);
@@ -38,19 +60,6 @@ const getTodosByAddress = async (req, res, next) => {
         includeDeleted === "true",
       );
     }
-
-    const logger = require("../utils/logger");
-    logger.info(`Found ${todos.length} todos for ${address}`, {
-      includeCompleted: includeCompleted !== "false",
-      includeDeleted: includeDeleted === "true",
-      todos: todos.map((t) => ({
-        id: t._id,
-        description: t.description,
-        chainId: t.chainId,
-        completed: t.completed,
-        deleted: t.deleted,
-      })),
-    });
 
     res.json({
       success: true,
@@ -76,6 +85,13 @@ const getTodoById = async (req, res, next) => {
       return res.status(404).json({
         success: false,
         error: "Todo not found",
+      });
+    }
+
+    if (!isOwner(todo.owner, req.userAddress)) {
+      return res.status(403).json({
+        success: false,
+        error: "Access denied: You can only access your own resources",
       });
     }
 
@@ -105,6 +121,13 @@ const verifyTodo = async (req, res, next) => {
       });
     }
 
+    if (!isOwner(todo.owner, req.userAddress)) {
+      return res.status(403).json({
+        success: false,
+        error: "Access denied: You can only verify your own resources",
+      });
+    }
+
     // Get blockchain data
     const contract = blockchainService.getContract(todo.chainId);
     if (!contract) {
@@ -116,6 +139,12 @@ const verifyTodo = async (req, res, next) => {
 
     try {
       const blockchainTask = await contract.getTask(todo.blockchainId);
+
+      if (!isOwner(blockchainTask.owner, req.userAddress)) {
+        return res
+          .status(403)
+          .json({ success: false, error: "Task owner mismatch" });
+      }
 
       // For IPFS-backed tasks, the on-chain description is "ipfs://CID"
       // while MongoDB holds the resolved text. Compare CID instead.
@@ -168,18 +197,27 @@ const verifyTodo = async (req, res, next) => {
 const getUserStats = async (req, res, next) => {
   try {
     const { address } = req.params;
+    const { chainId } = req.query;
+    const parsedChainId =
+      chainId !== undefined && chainId !== "" ? Number(chainId) : undefined;
+
+    const baseFilter = {
+      owner: address.toLowerCase(),
+      deleted: false,
+      ...(parsedChainId !== undefined ? { chainId: parsedChainId } : {}),
+    };
 
     const [total, completed, active] = await Promise.all([
-      Todo.countByOwner(address),
+      parsedChainId !== undefined
+        ? Todo.countDocuments(baseFilter)
+        : Todo.countByOwner(address),
       Todo.countDocuments({
-        owner: address.toLowerCase(),
+        ...baseFilter,
         completed: true,
-        deleted: false,
       }),
       Todo.countDocuments({
-        owner: address.toLowerCase(),
+        ...baseFilter,
         completed: false,
-        deleted: false,
       }),
     ]);
 
@@ -220,57 +258,20 @@ const syncTodoFromBlockchain = async (req, res, next) => {
       });
     }
 
-    // Fetch task from blockchain
     const task = await contract.getTask(blockchainId);
 
-    // Check if already exists in DB
-    let todo = await Todo.findByBlockchainId(chainId, blockchainId);
-
-    // Resolve IPFS CID to plain text if applicable
-    const resolved = await resolveDescription(task.description);
-
-    if (todo) {
-      // Update existing
-      todo.description = resolved.text;
-      todo.ipfsCid = resolved.cid;
-      todo.completed = task.completed;
-      todo.blockchainCompletedAt = task.completed
-        ? new Date(Number(task.completedAt) * 1000)
-        : null;
-      todo.deleted = task.deleted;
-      todo.deletedAt =
-        task.deleted && task.deletedAt
-          ? new Date(Number(task.deletedAt) * 1000)
-          : null;
-      todo.syncStatus =
-        resolved.cid && resolved.text === task.description ? "error" : "synced";
-      todo.lastSyncedAt = new Date();
-      await todo.save();
-    } else {
-      // Create new
-      todo = new Todo({
-        blockchainId: blockchainId.toString(),
-        chainId,
-        transactionHash: "", // Not available from direct query
-        owner: task.owner.toLowerCase(),
-        description: resolved.text,
-        ipfsCid: resolved.cid,
-        completed: task.completed,
-        blockchainCreatedAt: new Date(Number(task.createdAt) * 1000),
-        blockchainCompletedAt: task.completed
-          ? new Date(Number(task.completedAt) * 1000)
-          : null,
-        deleted: task.deleted,
-        deletedAt:
-          task.deleted && task.deletedAt
-            ? new Date(Number(task.deletedAt) * 1000)
-            : null,
-        syncStatus:
-          resolved.cid && resolved.text === task.description
-            ? "error"
-            : "synced",
+    if (!isOwner(task.owner, req.userAddress)) {
+      return res.status(403).json({
+        success: false,
+        error: "Access denied: You can only sync your own tasks",
       });
-      await todo.save();
+    }
+
+    const todo = await upsertTaskFromChain(chainId, blockchainId, task);
+    if (!todo) {
+      return res
+        .status(403)
+        .json({ success: false, error: "Task owner mismatch" });
     }
 
     res.json({
@@ -285,6 +286,65 @@ const syncTodoFromBlockchain = async (req, res, next) => {
         error: "Task not found on blockchain",
       });
     }
+    next(error);
+  }
+};
+
+/**
+ * Batch sync todos for the authenticated user on a chain
+ * POST /api/todos/sync-batch
+ */
+const syncTodosBatchFromBlockchain = async (req, res, next) => {
+  try {
+    const { chainId, blockchainIds } = req.body;
+
+    const contract = blockchainService.getContract(chainId);
+    if (!contract) {
+      return res.status(400).json({
+        success: false,
+        error: "Invalid chainId or blockchain not connected",
+      });
+    }
+
+    const synced = [];
+    let skipped = 0;
+
+    const syncOwnedTask = async (task, id) => {
+      if (isOwner(task.owner, req.userAddress)) {
+        const todo = await upsertTaskFromChain(chainId, id, task);
+        if (todo) {
+          synced.push(todo);
+          return;
+        }
+      }
+      skipped++;
+    };
+
+    if (blockchainIds?.length) {
+      for (const id of new Set(blockchainIds)) {
+        try {
+          await syncOwnedTask(await contract.getTask(id), id);
+        } catch {
+          skipped++;
+        }
+      }
+    } else {
+      for await (const task of ownerTasks(contract, req.userAddress)) {
+        try {
+          await syncOwnedTask(task, task.id.toString());
+        } catch {
+          skipped++;
+        }
+      }
+    }
+
+    res.json({
+      success: true,
+      message: `Synced ${synced.length} todos from blockchain`,
+      data: synced,
+      skipped,
+    });
+  } catch (error) {
     next(error);
   }
 };
@@ -313,6 +373,13 @@ const restoreTodo = async (req, res, next) => {
       });
     }
 
+    if (!isOwner(todo.owner, req.userAddress)) {
+      return res.status(403).json({
+        success: false,
+        error: "Access denied: You can only restore your own resources",
+      });
+    }
+
     if (!todo.deleted) {
       return res.status(400).json({
         success: false,
@@ -320,63 +387,30 @@ const restoreTodo = async (req, res, next) => {
       });
     }
 
+    // A cache request cannot replace the wallet's restoreTask transaction.
+    const contract = blockchainService.getContract(todo.chainId);
+    if (!contract) {
+      return res
+        .status(503)
+        .json({ success: false, error: "Network unavailable" });
+    }
+    const task = await contract.getTask(todo.blockchainId);
+    if (!isOwner(task.owner, req.userAddress)) {
+      return res
+        .status(403)
+        .json({ success: false, error: "Task owner mismatch" });
+    }
+    if (task.deleted !== false) {
+      return res.status(409).json({
+        success: false,
+        error: "Restore the task on-chain first",
+      });
+    }
     await todo.markAsRestored();
 
     res.json({
       success: true,
       message: "Todo restored successfully",
-      data: todo,
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
-/**
- * Update a todo's description
- * PUT /api/todos/:id
- */
-const updateTodo = async (req, res, next) => {
-  try {
-    const { id } = req.params;
-    const { description } = req.body;
-
-    if (!description || description.trim().length === 0) {
-      return res.status(400).json({
-        success: false,
-        error: "Description is required",
-      });
-    }
-
-    if (description.length > 500) {
-      return res.status(400).json({
-        success: false,
-        error: "Description must be 500 characters or less",
-      });
-    }
-
-    const todo = await Todo.findById(id);
-
-    if (!todo) {
-      return res.status(404).json({
-        success: false,
-        error: "Todo not found",
-      });
-    }
-
-    if (todo.deleted) {
-      return res.status(400).json({
-        success: false,
-        error: "Cannot update deleted todo",
-      });
-    }
-
-    // Update in database
-    await todo.updateDescription(description.trim());
-
-    res.json({
-      success: true,
-      message: "Todo updated successfully",
       data: todo,
     });
   } catch (error) {
@@ -390,6 +424,6 @@ module.exports = {
   verifyTodo,
   getUserStats,
   syncTodoFromBlockchain,
+  syncTodosBatchFromBlockchain,
   restoreTodo,
-  updateTodo,
 };

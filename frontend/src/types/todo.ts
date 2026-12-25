@@ -12,6 +12,7 @@ export interface Todo {
   syncStatus: "synced" | "pending" | "error";
   lastSyncedAt: string;
   deleted: boolean;
+  deletedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -29,4 +30,5 @@ export interface ApiResponse<T> {
   error?: string;
   message?: string;
   count?: number;
+  skipped?: number;
 }

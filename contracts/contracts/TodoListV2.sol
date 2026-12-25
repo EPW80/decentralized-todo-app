@@ -251,10 +251,12 @@ contract TodoListV2 is
         nonReentrant
         whenNotPaused
         circuitBreakerCheck
+        rateLimited
         taskExists(_taskId)
         onlyTaskOwner(_taskId)
     {
         require(tasks[_taskId].deleted, "Task is not deleted");
+        require(userTaskCount[msg.sender] < maxTasksPerUser, "Maximum tasks limit reached");
 
         tasks[_taskId].deleted = false;
         tasks[_taskId].deletedAt = 0;
@@ -505,6 +507,47 @@ contract TodoListV2 is
             }
             return activeTasks;
         }
+    }
+
+    /**
+     * @dev Get paginated task details for a user
+     * @param _user The address of the user
+     * @param _includeDeleted Whether to include deleted tasks
+     * @param _offset Zero-based starting index in the filtered task list
+     * @param _limit Maximum number of tasks to return
+     * @return Array of Task structs
+     */
+    function getUserTaskDetailsPaginated(
+        address _user,
+        bool _includeDeleted,
+        uint256 _offset,
+        uint256 _limit
+    ) external view returns (Task[] memory) {
+        uint256[] storage taskIds = userTasks[_user];
+        uint256 count = _includeDeleted ? taskIds.length : userTaskCount[_user];
+        if (_limit == 0 || _offset >= count) {
+            return new Task[](0);
+        }
+
+        uint256 remaining = count - _offset;
+        uint256 resultLen = remaining < _limit ? remaining : _limit;
+        Task[] memory result = new Task[](resultLen);
+
+        // Unfiltered pages can start directly at the requested storage slot.
+        uint256 start = _includeDeleted ? _offset : 0;
+        uint256 skip = _includeDeleted ? 0 : _offset;
+        uint256 resultIndex = 0;
+        for (uint256 i = start; i < taskIds.length && resultIndex < resultLen; i++) {
+            Task storage task = tasks[taskIds[i]];
+            if (!_includeDeleted && task.deleted) continue;
+            if (skip > 0) {
+                skip--;
+                continue;
+            }
+            result[resultIndex++] = task;
+        }
+
+        return result;
     }
 
     /**

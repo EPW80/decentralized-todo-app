@@ -8,6 +8,13 @@ jest.mock('../../../src/utils/logger', () => ({
   child: jest.fn(() => ({ error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() })),
 }));
 jest.mock('../../../src/models/Todo');
+jest.mock('../../../src/models/SyncState', () => ({
+  findOne: jest.fn().mockReturnThis(),
+  select: jest.fn().mockReturnThis(),
+  lean: jest.fn().mockResolvedValue(null),
+  findOneAndUpdate: jest.fn(),
+}));
+const SyncState = require('../../../src/models/SyncState');
 jest.mock('../../../src/config/blockchain', () => ({
   networks: {
     localhost: {
@@ -1458,6 +1465,8 @@ describe('BlockchainService', () => {
 
   describe('reconnectProvider', () => {
     beforeEach(() => {
+      blockchainService.shuttingDown = false;
+      blockchainService.reconnectTimers = {};
       blockchainService.reconnectAttempts = {};
       blockchainService.maxReconnectAttempts = 5;
       blockchainService.reconnectDelay = 100; // Short delay for testing
@@ -1521,6 +1530,40 @@ describe('BlockchainService', () => {
       const logger = require('../../../src/utils/logger');
       expect(logger.error).toHaveBeenCalledWith(
         expect.stringContaining('Contract not found')
+      );
+    });
+
+    it('replays alternating deletion and restoration by block and log index', async () => {
+      const calls = [];
+      blockchainService.contracts[31337] = {
+        filters: new Proxy({}, { get: (_, name) => () => name }),
+        queryFilter: async (name) => ({
+          TaskDeleted: [
+            { blockNumber: 1, index: 0, args: [1n, 'owner', 1n] },
+            { blockNumber: 2, index: 2, args: [1n, 'owner', 2n] },
+          ],
+          TaskRestored: [{ blockNumber: 2, index: 1, args: [1n] }],
+        }[name] || []),
+      };
+      jest.spyOn(blockchainService, 'syncTaskDeleted').mockImplementation(async (_, __, ts) => calls.push(ts));
+      jest.spyOn(blockchainService, 'syncTaskRestored').mockImplementation(async () => calls.push('restore'));
+      expect(await blockchainService.resyncFromBlock(31337, 0, 2)).toBe(true);
+      expect(calls).toEqual([1n, 'restore', 2n]);
+      expect(SyncState.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('only checkpoints fully applied chunks when a write fails', async () => {
+      blockchainService.providers[31337] = { getBlockNumber: async () => 2100 };
+      blockchainService.contracts[31337] = {
+        filters: new Proxy({}, { get: (_, name) => () => name }),
+        queryFilter: async (name, start) => name === 'TaskCreated' && start === 2000
+          ? [{ args: [1n, 'owner', 'description', 123n, 0n] }] : [],
+      };
+      Todo.findByBlockchainId.mockRejectedValueOnce(new Error('DB offline'));
+      expect(await blockchainService.resyncFromBlock(31337, 0)).toBe(false);
+      expect(SyncState.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      expect(SyncState.findOneAndUpdate).toHaveBeenCalledWith(
+        { chainId: 31337 }, { $set: { lastSyncedBlock: 1999 } }, { upsert: true },
       );
     });
 
@@ -1615,7 +1658,7 @@ describe('BlockchainService', () => {
     });
 
     it('should process deleted events', async () => {
-      const mockEvent = { args: [1n] };
+      const mockEvent = { args: [1n, "0xowner", 123n] };
       const mockFilter = {
         TaskCreated: jest.fn(),
         TaskCompleted: jest.fn(),
@@ -1641,7 +1684,7 @@ describe('BlockchainService', () => {
 
       await blockchainService.resyncFromBlock(31337, 100);
 
-      expect(syncSpy).toHaveBeenCalledWith(31337, 1n);
+      expect(syncSpy).toHaveBeenCalledWith(31337, 1n, 123n);
       syncSpy.mockRestore();
     });
 
@@ -1744,34 +1787,22 @@ describe('BlockchainService', () => {
       );
     });
 
-    it('should skip recovery when within 10 blocks', async () => {
-      const mockProvider = { getBlockNumber: jest.fn().mockResolvedValue(5) };
-      const mockContract = {};
-      blockchainService.providers[31337] = mockProvider;
-      blockchainService.contracts[31337] = mockContract;
-
-      // Mock Todo.findOne to return null (no previous sync)
-      // With currentBlock=5, defaultStartBlock = max(0, 5 - 50400) = 0
-      // currentBlock - fromBlock = 5 - 0 = 5 < 10, so skip
-      const Todo = require('../../../src/models/Todo');
-      Todo.findOne.mockReturnValue({
-        sort: jest.fn().mockReturnValue({
-          select: jest.fn().mockReturnValue({
-            lean: jest.fn().mockResolvedValue(null),
-          }),
-        }),
-      });
-
-      const resyncSpy = jest.spyOn(blockchainService, 'resyncFromBlock').mockResolvedValue();
-
+    it('recovers short chains even when fewer than ten blocks exist', async () => {
+      blockchainService.providers[31337] = { getBlockNumber: async () => 5 };
+      blockchainService.contracts[31337] = {};
+      const resync = jest.spyOn(blockchainService, 'resyncFromBlock').mockResolvedValue(true);
       await blockchainService.recoverMissedEvents(31337);
+      expect(resync).toHaveBeenCalledWith(31337, 0);
+    });
 
-      const logger = require('../../../src/utils/logger');
-      expect(logger.info).toHaveBeenCalledWith(
-        expect.stringContaining('up to date')
-      );
-      expect(resyncSpy).not.toHaveBeenCalled();
-      resyncSpy.mockRestore();
+    it('honors checkpoints older than the bootstrap lookback', async () => {
+      blockchainService.providers[31337] = { getBlockNumber: async () => 100000 };
+      blockchainService.contracts[31337] = {};
+      blockchainService.confirmations[31337] = 1;
+      SyncState.lean.mockResolvedValueOnce({lastSyncedBlock: 20});
+      const resync = jest.spyOn(blockchainService, 'resyncFromBlock').mockResolvedValue(true);
+      await blockchainService.recoverMissedEvents(31337);
+      expect(resync).toHaveBeenCalledWith(31337, 19);
     });
 
     it('should call resyncFromBlock when behind', async () => {
@@ -2146,6 +2177,33 @@ describe('BlockchainService', () => {
         expect.any(Object)
       );
       checkSpy.mockRestore();
+    });
+  });
+
+  describe('resyncFromBlock chunking', () => {
+    it('should chunk queryFilter across large block ranges', async () => {
+      const mockQueryFilter = jest.fn().mockResolvedValue([]);
+      blockchainService.providers[31337] = {
+        getBlockNumber: jest.fn().mockResolvedValue(4500),
+      };
+      blockchainService.contracts[31337] = {
+        filters: {
+          TaskCreated: jest.fn(() => 'created'),
+          TaskCompleted: jest.fn(() => 'completed'),
+          TaskDeleted: jest.fn(() => 'deleted'),
+          TaskRestored: jest.fn(() => 'restored'),
+          TaskUpdated: jest.fn(() => 'updated'),
+        },
+        queryFilter: mockQueryFilter,
+      };
+
+      await blockchainService.resyncFromBlock(31337, 0);
+
+      // 0..1999, 2000..3999, 4000..4500 => 3 chunks * 5 event filters = 15 calls
+      expect(mockQueryFilter).toHaveBeenCalledTimes(15);
+      expect(mockQueryFilter).toHaveBeenCalledWith('created', 0, 1999);
+      expect(mockQueryFilter).toHaveBeenCalledWith('created', 2000, 3999);
+      expect(mockQueryFilter).toHaveBeenCalledWith('created', 4000, 4500);
     });
   });
 
