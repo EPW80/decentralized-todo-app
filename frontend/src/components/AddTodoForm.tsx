@@ -26,7 +26,6 @@ const AddTodoForm: React.FC<AddTodoFormProps> = ({ onTodoCreated }) => {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
   const successTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const networkTheme = useNetworkTheme();
 
   useEffect(() => {
     return () => {
@@ -130,18 +129,8 @@ const AddTodoForm: React.FC<AddTodoFormProps> = ({ onTodoCreated }) => {
     }
   };
 
-  return (
-    <GlassCard
-      layered={true}
-      depth="lg"
-      hover3d={true}
-      glow={true}
-      glowIntensity="normal"
-      className="animate-slide-in overflow-hidden"
-    >
-      {/* Background patterns */}
-      <HexagonPattern opacity={0.04} size={35} className="rounded-3xl" />
-      <DigitalGrid opacity={0.03} gridSize={30} className="rounded-3xl" />
+  const remainingTone =
+    description.length > 450 ? 'text-err' : description.length > 400 ? 'text-warn' : 'text-ink-subtle';
 
   return (
     <div className="panel ticks px-6 pb-6 pt-9 sm:px-7 sm:pb-7">
@@ -149,40 +138,24 @@ const AddTodoForm: React.FC<AddTodoFormProps> = ({ onTodoCreated }) => {
 
       <form onSubmit={handleSubmit} className="mt-6 space-y-5">
         <div>
-          <div className="relative group">
-            <textarea
-              id="todo-description"
-              autoFocus={new URLSearchParams(window.location.search).get('action') === 'new'}
-              name="description"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              onKeyDown={handleTextareaKeyDown}
-              placeholder="What needs to be done? ✨"
-              className="w-full px-5 py-4 border-2 rounded-xl focus:ring-4 transition-all duration-300 resize-none text-gray-700 placeholder-gray-400 shadow-sm hover:shadow-md focus:shadow-lg bg-white/90 backdrop-blur-sm"
-              style={{
-                borderColor: `${networkTheme.primaryColor}33`,
-              }}
-              rows={3}
-              maxLength={500}
-              disabled={isCreating}
-              aria-label="Task description"
-            />
-          </div>
-          <div className="flex justify-between items-center mt-3 px-1">
-            <span className="text-xs font-medium text-gray-500 flex items-center gap-1.5">
-              <svg
-                className="w-3.5 h-3.5"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-                style={{ color: networkTheme.primaryColor }}
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
-              </svg>
-              Press enter to create
-            </span>
-            <span className={`text-sm font-semibold transition-colors duration-200 ${description.length > 450 ? 'text-red-500' : description.length > 400 ? 'text-yellow-500' : 'text-gray-500'}`}>
-              {description.length}/500
+          <textarea
+            id="todo-description"
+            autoFocus={new URLSearchParams(window.location.search).get('action') === 'new'}
+            name="description"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            onKeyDown={handleTextareaKeyDown}
+            placeholder="What needs to be done?"
+            className="field block resize-none"
+            rows={4}
+            maxLength={500}
+            disabled={isCreating}
+            aria-label="Task description"
+            aria-describedby="todo-description-note"
+          />
+          <div className="mt-2 flex items-start justify-between gap-4 text-sm">
+            <span id="todo-description-note" className="text-ink-muted">
+              Anyone can read what you write here.
             </span>
             <span className={`tabular-nums ${remainingTone}`}>{description.length}/500</span>
           </div>
@@ -192,32 +165,24 @@ const AddTodoForm: React.FC<AddTodoFormProps> = ({ onTodoCreated }) => {
           <label htmlFor="due-date" className="mb-2 block font-medium">
             Due Date (Optional)
           </label>
-          <div className="relative group">
-            <input
-              type="date"
-              id="due-date"
-              value={dueDate}
-              onChange={(e) => setDueDate(e.target.value)}
-              min={(() => {
-                const now = new Date();
-                const y = now.getFullYear();
-                const m = String(now.getMonth() + 1).padStart(2, '0');
-                const d = String(now.getDate()).padStart(2, '0');
-                return `${y}-${m}-${d}`;
-              })()}
-              className="w-full px-5 py-3.5 border-2 rounded-xl focus:ring-4 transition-all duration-300 text-gray-700 shadow-sm hover:shadow-md focus:shadow-lg bg-white/90 backdrop-blur-sm"
-              style={{
-                borderColor: `${networkTheme.primaryColor}33`,
-              }}
-              disabled={isCreating}
-              aria-label="Due date"
-            />
-          </div>
+          <input
+            type="date"
+            id="due-date"
+            value={dueDate}
+            onChange={(e) => setDueDate(e.target.value)}
+            min={(() => {
+              const now = new Date();
+              const y = now.getFullYear();
+              const m = String(now.getMonth() + 1).padStart(2, '0');
+              const d = String(now.getDate()).padStart(2, '0');
+              return `${y}-${m}-${d}`;
+            })()}
+            className="field"
+            disabled={isCreating}
+            aria-label="Due date"
+          />
           {dueDate && (
-            <p className="mt-2 text-xs text-gray-600 px-1 flex items-center gap-1.5">
-              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" style={{ color: networkTheme.primaryColor }}>
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
+            <p className="mt-2 text-sm text-ink-muted">
               Task will be due on {parseLocalEndOfDay(dueDate).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
             </p>
           )}

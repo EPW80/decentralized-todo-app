@@ -21,6 +21,10 @@ const EMPTY_STATES = {
     title: 'No completed tasks yet',
     text: 'Tick a task off and it moves here, dated by the block that recorded it.',
   },
+  deleted: {
+    title: 'Trash is empty',
+    text: 'Deleted tasks will appear here so you can restore them anytime.',
+  },
 };
 
 const TodoList: React.FC = () => {
@@ -149,6 +153,7 @@ const WalletTodos: React.FC = () => {
     { id: 'all' as const, name: 'All Tasks', count: todos.filter((t) => !t.deleted).length },
     { id: 'active' as const, name: 'Active', count: todos.filter((t) => !t.completed && !t.deleted).length },
     { id: 'completed' as const, name: 'Completed', count: todos.filter((t) => t.completed && !t.deleted).length },
+    { id: 'deleted' as const, name: 'Trash', count: includeDeleted ? todos.filter((t) => t.deleted).length : undefined },
   ];
 
   return (
@@ -175,179 +180,86 @@ const WalletTodos: React.FC = () => {
         </div>
         {isSyncing && <div className="seal-line mt-5" />}
 
-        <div className="flex flex-wrap gap-3 mb-8 animate-slide-in relative z-10">
-          <button
-            onClick={() => setFilter('all')}
-            className={`px-6 py-3 rounded-xl font-semibold transition-all duration-300 transform hover:scale-105 ${filter === 'all'
-                ? 'gradient-primary text-white shadow-glow'
-                : 'glass-effect text-gray-700 hover:shadow-glow-sm'
-              }`}
-          >
-            <span className="flex items-center gap-2">
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-              </svg>
-              All Tasks
-              <span className={`px-2.5 py-0.5 text-xs font-bold rounded-full ${filter === 'all' ? 'bg-white/30' : 'bg-purple-100 text-purple-700'}`}>
-                {todos.filter((t) => !t.deleted).length}
-              </span>
-            </span>
-          </button>
-          <button
-            onClick={() => setFilter('active')}
-            className={`px-6 py-3 rounded-xl font-semibold transition-all duration-300 transform hover:scale-105 ${filter === 'active'
-                ? 'gradient-primary text-white shadow-glow'
-                : 'glass-effect text-gray-700 hover:shadow-glow-sm'
-              }`}
-          >
-            <span className="flex items-center gap-2">
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-              Active
-              <span className={`px-2.5 py-0.5 text-xs font-bold rounded-full ${filter === 'active' ? 'bg-white/30' : 'bg-blue-100 text-blue-700'}`}>
-                {todos.filter((t) => !t.completed && !t.deleted).length}
-              </span>
-            </span>
-          </button>
-          <button
-            onClick={() => setFilter('completed')}
-            className={`px-6 py-3 rounded-xl font-semibold transition-all duration-300 transform hover:scale-105 ${filter === 'completed'
-                ? 'gradient-primary text-white shadow-glow'
-                : 'glass-effect text-gray-700 hover:shadow-glow-sm'
-              }`}
-          >
-            <span className="flex items-center gap-2">
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-              Completed
-              <span className={`px-2.5 py-0.5 text-xs font-bold rounded-full ${filter === 'completed' ? 'bg-white/30' : 'bg-green-100 text-green-700'}`}>
-                {todos.filter((t) => t.completed && !t.deleted).length}
-              </span>
-            </span>
-          </button>
-          <button
-            onClick={() => setFilter('deleted')}
-            className={`px-6 py-3 rounded-xl font-semibold transition-all duration-300 transform hover:scale-105 ${filter === 'deleted'
-                ? 'gradient-primary text-white shadow-glow'
-                : 'glass-effect text-gray-700 hover:shadow-glow-sm'
-              }`}
-          >
-            <span className="flex items-center gap-2">
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-              </svg>
-              Trash
-              {includeDeleted && <span className="px-2.5 py-0.5 text-xs font-bold rounded-full bg-white/30">
-                {todos.filter((t) => t.deleted).length}
-              </span>}
-            </span>
-          </button>
-        </div>
-
-        {/* Search, Due-Date Filter, and Sort Controls */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6 relative z-10">
-          <input
-            type="search"
-            maxLength={100}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search tasks..."
-            aria-label="Search tasks"
-            className="px-4 py-2.5 rounded-xl glass-effect text-sm text-gray-700 dark:text-gray-200 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-500"
-          />
-          <select
-            value={dueFilter}
-            onChange={(e) => setDueFilter(e.target.value as 'all' | 'overdue' | 'today' | 'week')}
-            aria-label="Filter by due date"
-            className="px-4 py-2.5 rounded-xl glass-effect text-sm text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-purple-500"
-          >
-            <option value="all">All Due Dates</option>
-            <option value="overdue">Overdue</option>
-            <option value="today">Due Today</option>
-            <option value="week">Due in Next 7 Days</option>
-          </select>
-          <select
-            value={sort}
-            onChange={(e) => setSort(e.target.value as 'newest' | 'oldest' | 'dueDate' | 'alpha')}
-            aria-label="Sort tasks"
-            className="px-4 py-2.5 rounded-xl glass-effect text-sm text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-purple-500"
-          >
-            <option value="newest">Newest First</option>
-            <option value="oldest">Oldest First</option>
-            <option value="dueDate">Due Date</option>
-            <option value="alpha">Alphabetical</option>
-          </select>
-        </div>
-
-        {syncWarning && <p role="status" className="mb-4 text-amber-700">{syncWarning}</p>}
-        {error && (
-          <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4 relative z-10">
-            {error}
-          </div>
+        {stats && (
+          <dl className="mt-8 grid grid-cols-2 gap-px border-y border-rule md:grid-cols-4">
+            {[
+              { name: 'Total Tasks', value: stats.total },
+              { name: 'Active', value: stats.active },
+              { name: 'Completed', value: stats.completed },
+              { name: 'Completion Rate', value: `${stats.completionRate}%`, rate: Number(stats.completionRate) },
+            ].map(({ name, value, rate }) => (
+              <div
+                key={name}
+                className="flex flex-col-reverse justify-end gap-1.5 py-5 md:border-l md:border-rule md:pl-6 md:first:border-l-0 md:first:pl-0"
+              >
+                <dt className="text-ink-muted">{name}</dt>
+                <dd className="numeral text-4xl">{value}</dd>
+                {rate !== undefined && (
+                  <div className="meter order-first mt-1 max-w-40" aria-hidden="true">
+                    <span style={{ width: `${rate}%` }} />
+                  </div>
+                )}
+              </div>
+            ))}
+          </dl>
         )}
 
         <div className="mt-10 grid items-start gap-10 lg:grid-cols-[minmax(0,23rem)_minmax(0,1fr)] lg:gap-14">
           <div className="lg:sticky lg:top-20">
             <AddTodoForm onTodoCreated={handleRefresh} />
           </div>
-        ) : filteredTodos.length === 0 ? (
-          <div className="glass-effect rounded-2xl shadow-glow p-12 text-center animate-scale-in relative overflow-hidden">
-            <HexagonPattern opacity={0.06} size={40} className="rounded-2xl" />
-            <DigitalGrid opacity={0.04} gridSize={35} className="rounded-2xl" />
-            <div className="w-32 h-32 mx-auto mb-6 gradient-primary rounded-3xl flex items-center justify-center shadow-glow-sm animate-float relative z-10">
-              {filter === 'all' ? (
-                <svg className="w-16 h-16 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                </svg>
-              ) : filter === 'active' ? (
-                <svg className="w-16 h-16 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-                </svg>
-              ) : (
-                <svg className="w-16 h-16 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-              )}
-            </div>
-            <h3 className="text-2xl font-bold text-gray-800 mb-3 relative z-10">
-              {filter === 'all'
-                ? '🎉 Ready to Start!'
-                : filter === 'active'
-                  ? '✨ All Caught Up!'
-                  : filter === 'deleted'
-                    ? '🗑️ Trash is Empty'
-                    : '🎯 No Completed Tasks Yet'}
-            </h3>
-            <p className="text-gray-600 text-lg max-w-md mx-auto relative z-10">
-              {filter === 'all'
-                ? 'Create your first task above and start managing your todos on the blockchain!'
-                : filter === 'active'
-                  ? 'You have no active tasks. Great work! Create a new one or check completed tasks.'
-                  : filter === 'deleted'
-                    ? 'Deleted tasks will appear here so you can restore them anytime.'
-                    : 'Complete some tasks to see them here. Keep going!'}
-            </p>
-          </div>
-        ) : (
-          <>
-            <div className="space-y-4 animate-slide-in relative z-10">
-              {paginatedTodos.map((todo, index) => (
-                <div
-                  key={todo._id}
-                  className="animate-slide-in"
-                  style={{ animationDelay: `${index * 0.05}s` }}
+
+          <section aria-label="Task ledger">
+            <div className="flex flex-wrap gap-x-5 border-b sm:gap-x-7 border-rule-strong">
+              {filters.map(({ id, name, count }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setFilter(id)}
+                  aria-pressed={filter === id}
+                  className="tab label"
                 >
-                  <TodoItem
-                    todo={todo}
-                    onTodoUpdated={handleRefresh}
-                    onOptimisticUpdate={handleOptimisticUpdate}
-                    onOptimisticRevert={handleRefresh}
-                  />
-                </div>
+                  {name}
+                  {count !== undefined && <span className="text-ink-subtle">{count}</span>}
+                </button>
               ))}
             </div>
+
+            <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <input
+                type="search"
+                maxLength={100}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search tasks..."
+                aria-label="Search tasks"
+                className="field"
+              />
+              <select
+                value={dueFilter}
+                onChange={(e) => setDueFilter(e.target.value as 'all' | 'overdue' | 'today' | 'week')}
+                aria-label="Filter by due date"
+                className="field"
+              >
+                <option value="all">All Due Dates</option>
+                <option value="overdue">Overdue</option>
+                <option value="today">Due Today</option>
+                <option value="week">Due in Next 7 Days</option>
+              </select>
+              <select
+                value={sort}
+                onChange={(e) => setSort(e.target.value as 'newest' | 'oldest' | 'dueDate' | 'alpha')}
+                aria-label="Sort tasks"
+                className="field"
+              >
+                <option value="newest">Newest First</option>
+                <option value="oldest">Oldest First</option>
+                <option value="dueDate">Due Date</option>
+                <option value="alpha">Alphabetical</option>
+              </select>
+            </div>
+
+            {syncWarning && <p role="status" className="notice mt-5 text-warn">{syncWarning}</p>}
 
             {error && (
               <p role="alert" className="notice mt-5 text-err">
@@ -374,7 +286,7 @@ const WalletTodos: React.FC = () => {
                       todo={todo}
                       onTodoUpdated={handleRefresh}
                       onOptimisticUpdate={handleOptimisticUpdate}
-                      onOptimisticRevert={handleOptimisticRevert}
+                      onOptimisticRevert={handleRefresh}
                     />
                   ))}
                 </div>
