@@ -313,6 +313,23 @@ describe('TodoItem Component', () => {
     expect(txLink).toHaveAttribute('href', expect.stringContaining('0xabc123'));
   });
 
+  it.each([
+    [1, 'https://etherscan.io/tx/0xabc123'],
+    [11155111, 'https://sepolia.etherscan.io/tx/0xabc123'],
+    [80002, 'https://amoy.polygonscan.com/tx/0xabc123'],
+  ])('links to the explorer of the task chain %i, not the connected one', (chainId, url) => {
+    renderTodoItem({ ...mockTodo, chainId });
+
+    expect(screen.getByText(/view tx/i).closest('a')).toHaveAttribute('href', url);
+  });
+
+  it('hides the transaction link on the local chain', () => {
+    renderTodoItem({ ...mockTodo, chainId: 31337 });
+
+    expect(screen.queryByText(/view tx/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
   it('prevents duplicate complete actions', async () => {
     renderTodoItem();
 
