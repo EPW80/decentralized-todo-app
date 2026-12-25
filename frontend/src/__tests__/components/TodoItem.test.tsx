@@ -39,13 +39,6 @@ vi.mock('../../services/blockchain', () => ({
   },
 }));
 
-// Mock patterns and other components
-vi.mock('../../components/patterns', () => ({
-  HexagonPattern: () => <div data-testid="hexagon-pattern" />,
-  DigitalGrid: () => <div data-testid="digital-grid" />,
-  BlockchainBorder: () => <div data-testid="blockchain-border" />,
-}));
-
 vi.mock('../../components/Tooltip', () => ({
   default: ({ children }: any) => <div>{children}</div>,
 }));
@@ -116,6 +109,14 @@ describe('TodoItem Component', () => {
 
   it('renders todo description', () => {
     renderTodoItem();
+    expect(screen.getByText('Buy groceries')).toBeInTheDocument();
+  });
+
+  it('enters and cancels inline editing', () => {
+    renderTodoItem();
+    fireEvent.click(screen.getByTitle('Edit task'));
+    expect(screen.getByLabelText('Task description')).toHaveValue('Buy groceries');
+    fireEvent.click(screen.getByTitle('Cancel'));
     expect(screen.getByText('Buy groceries')).toBeInTheDocument();
   });
 

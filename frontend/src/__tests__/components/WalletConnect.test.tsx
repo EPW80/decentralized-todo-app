@@ -31,16 +31,6 @@ vi.mock('../../hooks/useNetworkTheme', () => ({
   }),
 }));
 
-// Mock decorative/child components as passthroughs
-vi.mock('../../components/patterns', () => ({
-  HexagonPattern: () => <div data-testid="hexagon-pattern" />,
-  NetworkNodes: () => <div data-testid="network-nodes" />,
-}));
-
-vi.mock('../../components/glass', () => ({
-  ActiveGlow: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-}));
-
 vi.mock('../../components/NetworkSwitcher', () => ({
   default: () => <div data-testid="network-switcher" />,
 }));

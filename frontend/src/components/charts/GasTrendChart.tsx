@@ -1,208 +1,159 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useHistoricalGasPrice } from '../../hooks/useGasPrice';
-import { useNetworkTheme } from '../../hooks/useNetworkTheme';
-import { getGasPriceLevel } from '../../types/transaction';
 import LoadingSpinner from '../LoadingSpinner';
+import Card from '../ui/Card';
+import { ChartTooltip, DataTable, YAxis, niceTicks } from './ChartParts';
 
 interface GasTrendChartProps {
   hours?: number;
   height?: number;
 }
 
-const GasTrendChart: React.FC<GasTrendChartProps> = ({ hours = 24, height = 200 }) => {
+const formatHour = (timestamp: number) =>
+  new Date(timestamp).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+
+const GasTrendChart: React.FC<GasTrendChartProps> = ({ hours = 24, height = 220 }) => {
+  // useHistoricalGasPrice simulates its series, so this card always says so.
   const { history, loading } = useHistoricalGasPrice(hours);
-  const networkTheme = useNetworkTheme();
+  const [active, setActive] = useState<number | null>(null);
 
-  const chartData = useMemo(() => {
-    if (history.length === 0) return null;
+  const chart = useMemo(() => {
+    if (history.length < 2) return null;
 
-    const prices = history.map(h => h.price);
-    const maxPrice = Math.max(...prices);
-    const minPrice = Math.min(...prices);
-    const priceRange = maxPrice - minPrice || 1;
-
-    // Create SVG path points
-    const width = 100; // percentage
-    const step = width / (history.length - 1);
-
-    const points = history.map((h, i) => {
-      const x = i * step;
-      const normalizedPrice = ((h.price - minPrice) / priceRange);
-      const y = height - (normalizedPrice * (height - 40)); // Leave margin for labels
-      return { x, y, price: h.price, timestamp: h.timestamp };
-    });
-
-    // Create smooth curve path using quadratic bezier curves
-    const path = points.reduce((acc, point, i) => {
-      if (i === 0) {
-        return `M ${point.x} ${point.y}`;
-      }
-      const prevPoint = points[i - 1];
-      const cpX = (prevPoint.x + point.x) / 2;
-      return `${acc} Q ${cpX} ${prevPoint.y}, ${cpX} ${(prevPoint.y + point.y) / 2} Q ${cpX} ${point.y}, ${point.x} ${point.y}`;
-    }, '');
-
-    // Create area path
-    const areaPath = `${path} L ${width} ${height} L 0 ${height} Z`;
-
-    const currentPrice = history[history.length - 1]?.price || 0;
-    const avgPrice = prices.reduce((a, b) => a + b, 0) / prices.length;
+    const prices = history.map((h) => h.price);
+    const ticks = niceTicks(Math.max(...prices));
+    const top = ticks[ticks.length - 1];
+    const points = history.map((h, i) => ({
+      ...h,
+      x: (i / (history.length - 1)) * 100,
+      y: 100 - (h.price / top) * 100,
+    }));
+    const line = points.map((p, i) => `${i ? 'L' : 'M'}${p.x} ${p.y}`).join('');
 
     return {
-      path,
-      areaPath,
+      ticks,
       points,
-      maxPrice,
-      minPrice,
-      currentPrice,
-      avgPrice,
+      line,
+      area: `${line}L100 100L0 100Z`,
+      low: Math.min(...prices),
+      high: Math.max(...prices),
+      average: prices.reduce((a, b) => a + b, 0) / prices.length,
     };
-  }, [history, height]);
+  }, [history]);
 
-  if (loading) {
+  const title = 'Gas price trend';
+  const note = `Last ${hours} hours, in Gwei`;
+
+  if (loading || !chart) {
     return (
-      <div
-        className="glass-layer-2 rounded-2xl p-6 flex items-center justify-center"
-        style={{ height: height + 80 }}
-      >
-        <LoadingSpinner size="md" message="Loading gas price data..." />
-      </div>
+      <Card title={title} note={note} sample>
+        <div className="flex items-center justify-center" style={{ height }}>
+          {loading ? <LoadingSpinner size="md" message="Loading gas prices..." /> : 'No gas prices to show yet.'}
+        </div>
+      </Card>
     );
   }
 
-  if (!chartData) {
-    return (
-      <div className="glass-layer-2 rounded-2xl p-6 text-center text-gray-500">
-        No gas price data available
-      </div>
-    );
-  }
+  const { points } = chart;
+  const last = points.length - 1;
+  const shown = active === null ? null : points[active];
+  const marked = shown ?? points[last];
 
-  const currentLevel = getGasPriceLevel(chartData.currentPrice);
+  const handlePointer = (e: React.PointerEvent<HTMLDivElement>) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    const ratio = (e.clientX - box.left) / box.width;
+    setActive(Math.max(0, Math.min(last, Math.round(ratio * last))));
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    setActive((i) => Math.max(0, Math.min(last, (i ?? last) + step)));
+  };
 
   return (
-    <div className="glass-layer-2 rounded-2xl p-6 space-y-4">
-      {/* Header */}
-      <div className="flex items-start justify-between">
-        <div>
-          <h3 className="text-lg font-bold text-gray-900 dark:text-white">Gas Price Trends</h3>
-          <p className="text-sm text-gray-600 dark:text-gray-400">Last {hours} hours</p>
-        </div>
-        <div className="text-right">
-          <div className="flex items-center gap-2">
-            <span className="text-2xl font-bold" style={{ color: currentLevel.color }}>
-              {chartData.currentPrice.toFixed(1)}
-            </span>
-            <span className="text-sm text-gray-600 dark:text-gray-400">Gwei</span>
-          </div>
-          <div
-            className="text-xs font-semibold px-2 py-1 rounded-full inline-flex items-center gap-1 mt-1"
-            style={{
-              backgroundColor: `${currentLevel.color}20`,
-              color: currentLevel.color,
-            }}
-          >
-            <span>{currentLevel.icon}</span>
-            {currentLevel.label}
-          </div>
-        </div>
-      </div>
-
-      {/* Chart */}
-      <div className="relative" style={{ height }}>
-        <svg
-          viewBox={`0 0 100 ${height}`}
-          preserveAspectRatio="none"
-          className="w-full h-full"
+    <Card title={title} note={note} sample>
+      <div className="pl-8 pt-2">
+        <div
+          className="relative"
+          style={{ height }}
+          tabIndex={0}
+          role="group"
+          aria-label={`Line chart of gas price over ${hours} hours. Use the left and right arrow keys to read each hour.`}
+          onPointerMove={handlePointer}
+          onPointerLeave={() => setActive(null)}
+          onKeyDown={handleKeyDown}
+          onFocus={() => setActive((i) => i ?? last)}
+          onBlur={() => setActive(null)}
         >
-          {/* Grid lines */}
-          {[0, 0.25, 0.5, 0.75, 1].map((fraction, i) => (
-            <line
-              key={i}
-              x1="0"
-              y1={fraction * height}
-              x2="100"
-              y2={fraction * height}
-              stroke="currentColor"
-              strokeWidth="0.2"
-              className="text-gray-300 dark:text-gray-700"
-              strokeDasharray="2,2"
+          <YAxis ticks={chart.ticks} />
+          <svg
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            className="absolute inset-0 h-full w-full overflow-visible"
+            aria-hidden="true"
+          >
+            <path d={chart.area} fill="var(--series-1)" fillOpacity=".1" />
+            <path
+              d={chart.line}
+              fill="none"
+              stroke="var(--series-1)"
+              strokeWidth="2"
+              strokeLinejoin="round"
+              strokeLinecap="round"
+              vectorEffect="non-scaling-stroke"
             />
-          ))}
-
-          {/* Area gradient */}
-          <defs>
-            <linearGradient id="gasGradient" x1="0%" y1="0%" x2="0%" y2="100%">
-              <stop offset="0%" stopColor={networkTheme.primaryColor} stopOpacity="0.4" />
-              <stop offset="100%" stopColor={networkTheme.primaryColor} stopOpacity="0.05" />
-            </linearGradient>
-          </defs>
-
-          {/* Area */}
-          <path
-            d={chartData.areaPath}
-            fill="url(#gasGradient)"
+          </svg>
+          {shown && <span className="absolute inset-y-0 w-px bg-rule-strong" style={{ left: `${shown.x}%` }} />}
+          <span
+            className="absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full"
+            style={{
+              left: `${marked.x}%`,
+              top: `${marked.y}%`,
+              background: 'var(--series-1)',
+              boxShadow: '0 0 0 2px var(--panel-solid)',
+            }}
           />
-
-          {/* Line */}
-          <path
-            d={chartData.path}
-            fill="none"
-            stroke={networkTheme.primaryColor}
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="drop-shadow-glow"
-          />
-
-          {/* Data points */}
-          {chartData.points.map((point, i) => (
-            <circle
-              key={i}
-              cx={point.x}
-              cy={point.y}
-              r="1.5"
-              fill={networkTheme.primaryColor}
-              className="opacity-60 hover:opacity-100 transition-opacity"
-            >
-              <title>
-                {point.price.toFixed(2)} Gwei at{' '}
-                {new Date(point.timestamp).toLocaleTimeString()}
-              </title>
-            </circle>
+          <div aria-live="polite">
+            {shown && (
+              <ChartTooltip
+                x={shown.x}
+                heading={formatHour(shown.timestamp)}
+                rows={[{ name: 'Gwei', value: shown.price.toFixed(1), color: 'var(--series-1)' }]}
+              />
+            )}
+          </div>
+        </div>
+        <div className="mt-2 flex justify-between text-xs text-ink-subtle" aria-hidden="true">
+          {[0, Math.round(last / 2), last].map((i) => (
+            <span key={i}>{i === last ? 'Now' : formatHour(points[i].timestamp)}</span>
           ))}
-        </svg>
-
-        {/* Y-axis labels */}
-        <div className="absolute left-0 top-0 bottom-0 flex flex-col justify-between text-xs text-gray-600 dark:text-gray-400 -ml-12">
-          <span>{chartData.maxPrice.toFixed(0)}</span>
-          <span>{chartData.avgPrice.toFixed(0)}</span>
-          <span>{chartData.minPrice.toFixed(0)}</span>
         </div>
       </div>
 
-      {/* Stats */}
-      <div className="grid grid-cols-3 gap-4">
-        <div className="text-center p-3 bg-white dark:bg-gray-800 bg-opacity-50 rounded-xl">
-          <p className="text-xs text-gray-600 dark:text-gray-400 mb-1">Average</p>
-          <p className="text-lg font-bold text-gray-900 dark:text-white">
-            {chartData.avgPrice.toFixed(1)}
-          </p>
-        </div>
-        <div className="text-center p-3 bg-white dark:bg-gray-800 bg-opacity-50 rounded-xl">
-          <p className="text-xs text-gray-600 dark:text-gray-400 mb-1">Low</p>
-          <p className="text-lg font-bold text-green-600">
-            {chartData.minPrice.toFixed(1)}
-          </p>
-        </div>
-        <div className="text-center p-3 bg-white dark:bg-gray-800 bg-opacity-50 rounded-xl">
-          <p className="text-xs text-gray-600 dark:text-gray-400 mb-1">High</p>
-          <p className="text-lg font-bold text-red-600">
-            {chartData.maxPrice.toFixed(1)}
-          </p>
-        </div>
-      </div>
-    </div>
+      <dl className="mt-6 grid grid-cols-3 gap-4 border-t border-rule pt-5">
+        {[
+          { name: 'Average', value: chart.average },
+          { name: 'Low', value: chart.low },
+          { name: 'High', value: chart.high },
+        ].map(({ name, value }) => (
+          <div key={name}>
+            <dt className="text-[0.9375rem] text-ink-muted">{name}</dt>
+            <dd className="numeral mt-1.5 text-3xl">{value.toFixed(1)}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <DataTable
+        caption="Sample gas price by hour"
+        columns={['Hour', 'Gwei']}
+        rows={points.map((p) => [
+          new Date(p.timestamp).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }),
+          p.price.toFixed(1),
+        ])}
+      />
+    </Card>
   );
 };
 

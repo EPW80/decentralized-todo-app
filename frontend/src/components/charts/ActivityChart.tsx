@@ -1,5 +1,6 @@
-import React, { useMemo } from 'react';
-import { useNetworkTheme } from '../../hooks/useNetworkTheme';
+import React, { useMemo, useState } from 'react';
+import Card from '../ui/Card';
+import { ChartTooltip, DataTable, YAxis, niceTicks } from './ChartParts';
 
 interface ActivityDataPoint {
   date: string;
@@ -11,215 +12,139 @@ interface ActivityChartProps {
   data: ActivityDataPoint[];
   days?: number;
   height?: number;
+  /** The figures passed in are illustrative, not the user's own. */
+  sample?: boolean;
 }
 
-const ActivityChart: React.FC<ActivityChartProps> = ({ data, days = 7, height = 180 }) => {
-  const networkTheme = useNetworkTheme();
+// Stacked from the baseline up. The order and colours never depend on the data.
+const SERIES = [
+  { key: 'created', name: 'Created', color: 'var(--series-1)' },
+  { key: 'completed', name: 'Completed', color: 'var(--series-2)' },
+  { key: 'deleted', name: 'Deleted', color: 'var(--series-3)' },
+] as const;
 
-  const chartData = useMemo(() => {
-    if (data.length === 0) {
-      // Generate sample data for empty state
-      const now = new Date();
-      const sampleData: ActivityDataPoint[] = [];
-      for (let i = days - 1; i >= 0; i--) {
-        const date = new Date(now);
-        date.setDate(date.getDate() - i);
-        const dateStr = date.toISOString().split('T')[0];
-        sampleData.push({ date: dateStr, count: 0, type: 'created' });
-      }
-      return { groupedData: sampleData, maxCount: 10 };
-    }
+// Dates arrive as bare YYYY-MM-DD, which Date parses as UTC.
+const formatDay = (date: string) =>
+  new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
-    // Group by date
+const ActivityChart: React.FC<ActivityChartProps> = ({ data, days = 7, height = 220, sample = false }) => {
+  const [active, setActive] = useState<number | null>(null);
+
+  const daily = useMemo(() => {
     const grouped = new Map<string, { created: number; completed: number; deleted: number }>();
-
-    data.forEach(item => {
-      const existing = grouped.get(item.date) || { created: 0, completed: 0, deleted: 0 };
-      existing[item.type] += item.count;
-      grouped.set(item.date, existing);
+    data.forEach((item) => {
+      const day = grouped.get(item.date) || { created: 0, completed: 0, deleted: 0 };
+      day[item.type] += item.count;
+      grouped.set(item.date, day);
     });
-
-    // Convert to array and calculate max
-    const groupedData = Array.from(grouped.entries()).map(([date, counts]) => ({
+    return Array.from(grouped, ([date, counts]) => ({
       date,
       ...counts,
       total: counts.created + counts.completed + counts.deleted,
-    }));
-
-    const maxCount = Math.max(...groupedData.map(d => d.total), 1);
-
-    return { groupedData, maxCount };
+    }))
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .slice(-days);
   }, [data, days]);
 
-  const barWidth = 100 / (chartData.groupedData.length || 1);
+  if (daily.length === 0) {
+    return (
+      <Card title="Task activity" sample={sample}>
+        <p className="text-ink-muted">Nothing recorded yet. Create a task and its day appears here.</p>
+      </Card>
+    );
+  }
+
+  const ticks = niceTicks(Math.max(...daily.map((d) => d.total), 1));
+  const top = ticks[ticks.length - 1];
+  const total = daily.reduce((sum, d) => sum + d.total, 0);
+  const shown = active === null ? null : daily[active];
 
   return (
-    <div className="glass-layer-2 rounded-2xl p-6 space-y-4">
-      {/* Header */}
-      <div className="flex items-start justify-between">
-        <div>
-          <h3 className="text-lg font-bold text-gray-900 dark:text-white">Activity Overview</h3>
-          <p className="text-sm text-gray-600 dark:text-gray-400">Last {days} days</p>
-        </div>
-        <div className="flex items-center gap-4 text-xs">
-          <div className="flex items-center gap-1">
-            <div className="w-3 h-3 rounded-full bg-blue-500"></div>
-            <span className="text-gray-600 dark:text-gray-400">Created</span>
-          </div>
-          <div className="flex items-center gap-1">
-            <div className="w-3 h-3 rounded-full bg-green-500"></div>
-            <span className="text-gray-600 dark:text-gray-400">Completed</span>
-          </div>
-          <div className="flex items-center gap-1">
-            <div className="w-3 h-3 rounded-full bg-red-500"></div>
-            <span className="text-gray-600 dark:text-gray-400">Deleted</span>
-          </div>
-        </div>
-      </div>
+    <Card
+      title="Task activity"
+      note={`${formatDay(daily[0].date)} to ${formatDay(daily[daily.length - 1].date)}`}
+      sample={sample}
+    >
+      <ul className="mb-5 flex flex-wrap gap-x-6 gap-y-1 text-[0.9375rem] text-ink-muted">
+        {SERIES.map(({ key, name, color }) => (
+          <li key={key} className="flex items-center gap-2">
+            <span className="h-2.5 w-2.5" style={{ background: color }} />
+            {name}
+          </li>
+        ))}
+      </ul>
 
-      {/* Chart */}
-      <div className="relative" style={{ height }}>
-        <svg viewBox={`0 0 100 ${height}`} className="w-full h-full">
-          {/* Grid lines */}
-          {[0, 0.25, 0.5, 0.75, 1].map((fraction, i) => (
-            <React.Fragment key={i}>
-              <line
-                x1="0"
-                y1={height - fraction * (height - 20)}
-                x2="100"
-                y2={height - fraction * (height - 20)}
-                stroke="currentColor"
-                strokeWidth="0.2"
-                className="text-gray-300 dark:text-gray-700"
-                strokeDasharray="1,1"
-              />
-              <text
-                x="-2"
-                y={height - fraction * (height - 20)}
-                className="text-gray-500 dark:text-gray-400"
-                style={{ fontSize: '3px' }}
-                textAnchor="end"
-              >
-                {Math.round(fraction * chartData.maxCount)}
-              </text>
-            </React.Fragment>
-          ))}
-
-          {/* Bars */}
-          {chartData.groupedData.map((day, i) => {
-            const x = i * barWidth + barWidth * 0.1;
-            const barActualWidth = barWidth * 0.8;
-
-            const total = 'total' in day ? day.total : 0;
-            const created = 'created' in day ? day.created : 0;
-            const completed = 'completed' in day ? day.completed : 0;
-            const deleted = 'deleted' in day ? day.deleted : 0;
-
-            const barHeight = (total / chartData.maxCount) * (height - 25);
-            const y = height - barHeight - 5;
-
-            // Calculate stack heights
-            const createdHeight = (created / total) * barHeight || 0;
-            const completedHeight = (completed / total) * barHeight || 0;
-            const deletedHeight = (deleted / total) * barHeight || 0;
-
-            return (
-              <g key={i} className="group">
-                {/* Background bar on hover */}
-                <rect
-                  x={x}
-                  y={y}
-                  width={barActualWidth}
-                  height={barHeight || 2}
-                  fill="currentColor"
-                  className="text-gray-200 dark:text-gray-700 opacity-0 group-hover:opacity-100 transition-opacity"
-                  rx="1"
-                />
-
-                {/* Stacked bars */}
-                {created > 0 && (
-                  <rect
-                    x={x}
-                    y={y}
-                    width={barActualWidth}
-                    height={createdHeight}
-                    fill="#3B82F6"
-                    className="transition-all duration-300 hover:brightness-110"
-                    rx="1"
-                  >
-                    <title>{`Created: ${created}`}</title>
-                  </rect>
-                )}
-
-                {completed > 0 && (
-                  <rect
-                    x={x}
-                    y={y + createdHeight}
-                    width={barActualWidth}
-                    height={completedHeight}
-                    fill="#10B981"
-                    className="transition-all duration-300 hover:brightness-110"
-                    rx="1"
-                  >
-                    <title>{`Completed: ${completed}`}</title>
-                  </rect>
-                )}
-
-                {deleted > 0 && (
-                  <rect
-                    x={x}
-                    y={y + createdHeight + completedHeight}
-                    width={barActualWidth}
-                    height={deletedHeight}
-                    fill="#EF4444"
-                    className="transition-all duration-300 hover:brightness-110"
-                    rx="1"
-                  >
-                    <title>{`Deleted: ${deleted}`}</title>
-                  </rect>
-                )}
-
-                {/* Date label */}
-                <text
-                  x={x + barActualWidth / 2}
-                  y={height}
-                  className="text-gray-600 dark:text-gray-400"
-                  style={{ fontSize: '3px' }}
-                  textAnchor="middle"
+      <div className="pl-8">
+        <div className="relative" style={{ height }} onPointerLeave={() => setActive(null)}>
+          <YAxis ticks={ticks} />
+          <div className="absolute inset-0 flex">
+            {daily.map((day, i) => {
+              const segments = SERIES.filter(({ key }) => day[key] > 0);
+              return (
+                <div
+                  key={day.date}
+                  tabIndex={0}
+                  role="img"
+                  aria-label={`${formatDay(day.date)}: ${SERIES.map(({ key, name }) => `${day[key]} ${name.toLowerCase()}`).join(', ')}`}
+                  onPointerEnter={() => setActive(i)}
+                  onFocus={() => setActive(i)}
+                  onBlur={() => setActive(null)}
+                  className="flex h-full flex-1 items-end justify-center"
                 >
-                  {new Date(day.date).getDate()}
-                </text>
-              </g>
-            );
-          })}
-        </svg>
+                  <div
+                    className={`flex w-6 flex-col-reverse gap-0.5 transition-opacity ${
+                      active === null || active === i ? '' : 'opacity-50'
+                    }`}
+                    style={{ height: `${(day.total / top) * 100}%` }}
+                  >
+                    {segments.map(({ key, color }, s) => (
+                      <span
+                        key={key}
+                        className={s === segments.length - 1 ? 'rounded-t' : ''}
+                        style={{ background: color, flex: `${day[key]} 1 0%` }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {shown && active !== null && (
+            <ChartTooltip
+              x={((active + 0.5) / daily.length) * 100}
+              heading={formatDay(shown.date)}
+              rows={SERIES.map(({ key, name, color }) => ({ name, color, value: String(shown[key]) }))}
+            />
+          )}
+        </div>
+        <div className="mt-2 flex text-xs text-ink-subtle" aria-hidden="true">
+          {daily.map((day) => (
+            <span key={day.date} className="flex-1 text-center">
+              {formatDay(day.date)}
+            </span>
+          ))}
+        </div>
       </div>
 
-      {/* Summary Stats */}
-      <div className="grid grid-cols-3 gap-3 pt-2 border-t border-gray-200 dark:border-gray-700">
-        <div className="text-center">
-          <p className="text-xs text-gray-600 dark:text-gray-400 mb-1">Total Actions</p>
-          <p className="text-xl font-bold text-gray-900 dark:text-white">
-            {chartData.groupedData.reduce((sum, d) => sum + ('total' in d ? d.total : 0), 0)}
-          </p>
-        </div>
-        <div className="text-center">
-          <p className="text-xs text-gray-600 dark:text-gray-400 mb-1">Most Active</p>
-          <p className="text-xl font-bold" style={{ color: networkTheme.primaryColor }}>
-            {Math.max(...chartData.groupedData.map(d => 'total' in d ? d.total : 0))}
-          </p>
-        </div>
-        <div className="text-center">
-          <p className="text-xs text-gray-600 dark:text-gray-400 mb-1">Avg/Day</p>
-          <p className="text-xl font-bold text-gray-900 dark:text-white">
-            {(
-              chartData.groupedData.reduce((sum, d) => sum + ('total' in d ? d.total : 0), 0) /
-              (chartData.groupedData.length || 1)
-            ).toFixed(1)}
-          </p>
-        </div>
-      </div>
-    </div>
+      <dl className="mt-6 grid grid-cols-3 gap-4 border-t border-rule pt-5">
+        {[
+          { name: 'Total', value: total },
+          { name: 'Busiest day', value: Math.max(...daily.map((d) => d.total)) },
+          { name: 'Daily average', value: (total / daily.length).toFixed(1) },
+        ].map(({ name, value }) => (
+          <div key={name}>
+            <dt className="text-[0.9375rem] text-ink-muted">{name}</dt>
+            <dd className="numeral mt-1.5 text-3xl">{value}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <DataTable
+        caption="Task activity by day"
+        columns={['Day', ...SERIES.map((s) => s.name)]}
+        rows={daily.map((d) => [formatDay(d.date), d.created, d.completed, d.deleted])}
+      />
+    </Card>
   );
 };
 
