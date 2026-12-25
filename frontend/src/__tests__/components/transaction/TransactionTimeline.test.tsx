@@ -35,4 +35,32 @@ describe('TransactionTimeline', () => {
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
     expect(screen.getByText('0xabcd...7890')).toBeInTheDocument();
   });
+
+  it('displays block details alongside the transaction link', () => {
+    render(
+      <TransactionTimeline
+        chainId={1}
+        currentStage="confirming"
+        events={[{ stage: 'confirming', timestamp: Date.now(), message: 'Confirming', txHash, blockNumber: 1234 }]}
+      />
+    );
+
+    expect(screen.getByRole('link')).toHaveAttribute('href', `https://etherscan.io/tx/${txHash}`);
+    expect(screen.getByText('Block 1,234')).toBeInTheDocument();
+  });
+
+  it('keeps transaction details hidden in compact mode', () => {
+    render(
+      <TransactionTimeline
+        chainId={1}
+        currentStage="pending"
+        compact
+        events={[{ stage: 'pending', timestamp: Date.now(), message: 'Submitted', txHash, blockNumber: 1234 }]}
+      />
+    );
+
+    expect(screen.getByText('Submitted')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.queryByText('Block 1,234')).not.toBeInTheDocument();
+  });
 });

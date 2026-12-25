@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { useWeb3 } from '../contexts/Web3Context';
 import { networkThemes } from '../config/networkThemes';
 import { getAddChainParameters } from '../config/chains';
-import { HexagonPattern } from './patterns';
+import Modal from './ui/Modal';
+import { AlertIcon, CheckIcon } from './ui/Icons';
 import { toErrorMessage, isErrorWithCode } from '../types/error';
 
 interface NetworkSwitcherProps {

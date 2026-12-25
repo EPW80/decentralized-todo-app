@@ -105,56 +105,23 @@ const Analytics: React.FC = () => {
             </div>
           </section>
 
-          {/* Transaction Timeline */}
-          <div className="glass-layer-2 rounded-2xl p-6">
-            <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-4">
-              Transaction Timeline
-            </h3>
-            <TransactionTimeline
-              chainId={chainId}
-              events={[
-                {
-                  stage: 'initiated',
-                  timestamp: Date.now() - 300000,
-                  message: 'Transaction initiated',
-                },
-                {
-                  stage: 'pending',
-                  timestamp: Date.now() - 240000,
-                  message: 'Submitted to mempool',
-                  txHash: '0x1234...5678',
-                },
-                {
-                  stage: 'confirming',
-                  timestamp: Date.now() - 180000,
-                  message: 'Mining confirmation 8/12',
-                  blockNumber: 12345678,
-                },
-              ]}
-              currentStage={demoTransaction.stage}
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Info Footer */}
-      <div className="glass-layer-1 rounded-2xl p-6 border-2 border-gray-200 dark:border-gray-700">
-        <div className="flex items-start gap-4">
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center flex-shrink-0 shadow-lg">
-            <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-          </div>
-          <div className="flex-1">
-            <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-1">
-              About Phase 4 Features
-            </h3>
-            <p className="text-sm text-gray-600 dark:text-gray-400 leading-relaxed">
-              This dashboard showcases Phase 4 data visualization features including real-time gas price monitoring,
-              historical trends, network activity metrics, security trust scores, and comprehensive transaction tracking.
-              All components are network-aware and update automatically based on your connected wallet and blockchain.
-            </p>
-          </div>
+          <section>
+            <h2 className="double-rule mb-7 pt-5 text-3xl">Transaction tracking</h2>
+            <div className="grid gap-6 lg:grid-cols-2">
+              <Card title="Confirmation progress" sample>
+                <ConfirmationProgress
+                  stage={demoTransaction.stage}
+                  confirmations={demoTransaction.confirmations}
+                  requiredConfirmations={demoTransaction.requiredConfirmations}
+                  blockNumber={demoTransaction.blockNumber}
+                  showDetails={true}
+                />
+              </Card>
+              <Card title="Transaction timeline" sample>
+                <TransactionTimeline chainId={chainId} events={demoTransaction.events} currentStage={demoTransaction.stage} />
+              </Card>
+            </div>
+          </section>
         </div>
       </div>
     </>
