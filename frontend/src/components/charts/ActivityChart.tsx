@@ -17,27 +17,17 @@ const ActivityChart: React.FC<ActivityChartProps> = ({ data, days = 7, height = 
   const networkTheme = useNetworkTheme();
 
   const chartData = useMemo(() => {
-    if (data.length === 0) {
-      // Generate sample data for empty state
-      const now = new Date();
-      const sampleData: ActivityDataPoint[] = [];
-      for (let i = days - 1; i >= 0; i--) {
-        const date = new Date(now);
-        date.setDate(date.getDate() - i);
-        const dateStr = date.toISOString().split('T')[0];
-        sampleData.push({ date: dateStr, count: 0, type: 'created' });
-      }
-      return { groupedData: sampleData, maxCount: 10 };
-    }
-
-    // Group by date
     const grouped = new Map<string, { created: number; completed: number; deleted: number }>();
-
-    data.forEach(item => {
-      const existing = grouped.get(item.date) || { created: 0, completed: 0, deleted: 0 };
-      existing[item.type] += item.count;
-      grouped.set(item.date, existing);
-    });
+    const today = new Date();
+    for (let i = days - 1; i >= 0; i--) {
+      const date = new Date(today);
+      date.setUTCDate(today.getUTCDate() - i);
+      grouped.set(date.toISOString().slice(0, 10), { created: 0, completed: 0, deleted: 0 });
+    }
+    for (const item of data) {
+      const day = grouped.get(item.date);
+      if (day) day[item.type] += item.count;
+    }
 
     // Convert to array and calculate max
     const groupedData = Array.from(grouped.entries()).map(([date, counts]) => ({
@@ -59,7 +49,7 @@ const ActivityChart: React.FC<ActivityChartProps> = ({ data, days = 7, height = 
       <div className="flex items-start justify-between">
         <div>
           <h3 className="text-lg font-bold text-gray-900 dark:text-white">Activity Overview</h3>
-          <p className="text-sm text-gray-600 dark:text-gray-400">Last {days} days</p>
+          <p className="text-sm text-gray-600 dark:text-gray-400">Last {days} days (UTC)</p>
         </div>
         <div className="flex items-center gap-4 text-xs">
           <div className="flex items-center gap-1">
@@ -110,10 +100,7 @@ const ActivityChart: React.FC<ActivityChartProps> = ({ data, days = 7, height = 
             const x = i * barWidth + barWidth * 0.1;
             const barActualWidth = barWidth * 0.8;
 
-            const total = 'total' in day ? day.total : 0;
-            const created = 'created' in day ? day.created : 0;
-            const completed = 'completed' in day ? day.completed : 0;
-            const deleted = 'deleted' in day ? day.deleted : 0;
+            const { total, created, completed, deleted } = day;
 
             const barHeight = (total / chartData.maxCount) * (height - 25);
             const y = height - barHeight - 5;
@@ -187,7 +174,7 @@ const ActivityChart: React.FC<ActivityChartProps> = ({ data, days = 7, height = 
                   style={{ fontSize: '3px' }}
                   textAnchor="middle"
                 >
-                  {new Date(day.date).getDate()}
+                  {new Date(day.date).getUTCDate()}
                 </text>
               </g>
             );
@@ -200,20 +187,20 @@ const ActivityChart: React.FC<ActivityChartProps> = ({ data, days = 7, height = 
         <div className="text-center">
           <p className="text-xs text-gray-600 dark:text-gray-400 mb-1">Total Actions</p>
           <p className="text-xl font-bold text-gray-900 dark:text-white">
-            {chartData.groupedData.reduce((sum, d) => sum + ('total' in d ? d.total : 0), 0)}
+            {chartData.groupedData.reduce((sum, d) => sum + d.total, 0)}
           </p>
         </div>
         <div className="text-center">
           <p className="text-xs text-gray-600 dark:text-gray-400 mb-1">Most Active</p>
           <p className="text-xl font-bold" style={{ color: networkTheme.primaryColor }}>
-            {Math.max(...chartData.groupedData.map(d => 'total' in d ? d.total : 0))}
+            {Math.max(...chartData.groupedData.map(d => d.total))}
           </p>
         </div>
         <div className="text-center">
           <p className="text-xs text-gray-600 dark:text-gray-400 mb-1">Avg/Day</p>
           <p className="text-xl font-bold text-gray-900 dark:text-white">
             {(
-              chartData.groupedData.reduce((sum, d) => sum + ('total' in d ? d.total : 0), 0) /
+              chartData.groupedData.reduce((sum, d) => sum + d.total, 0) /
               (chartData.groupedData.length || 1)
             ).toFixed(1)}
           </p>

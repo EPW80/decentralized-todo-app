@@ -1,42 +1,112 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useWeb3 } from '../contexts/Web3Context';
 import { useGasPrice } from '../hooks/useGasPrice';
+import { apiService } from '../services/api';
+import type { Todo } from '../types/todo';
 import GasPriceIndicator from '../components/transaction/GasPriceIndicator';
 import GasTrendChart from '../components/charts/GasTrendChart';
 import ActivityChart from '../components/charts/ActivityChart';
 import NetworkActivityStats from '../components/charts/NetworkActivityStats';
-import TrustScore from '../components/security/TrustScore';
-import ValidationBadge from '../components/security/ValidationBadge';
 import ConfirmationProgress from '../components/transaction/ConfirmationProgress';
 import TransactionTimeline from '../components/transaction/TransactionTimeline';
 import type { TransactionStage } from '../types/transaction';
 
+function getRequiredConfirmations(chainId: number | null): number {
+  switch (chainId) {
+    case 137:
+    case 80002:
+      return 128;
+    case 42161:
+    case 421614:
+    case 10:
+    case 11155420:
+    case 31337:
+      return 1;
+    default:
+      return 12;
+  }
+}
+
 const Analytics: React.FC = () => {
-  const { address, isConnected } = useWeb3();
+  const { address, chainId } = useWeb3();
+  return <WalletAnalytics key={`${address}-${chainId}`} />;
+};
+
+const WalletAnalytics: React.FC = () => {
+  const { address, chainId, provider, isConnected } = useWeb3();
   const gasData = useGasPrice();
+  const [todos, setTodos] = useState<Todo[]>([]);
+  const [error, setError] = useState(false);
+  const [receipt, setReceipt] = useState<{
+    blockNumber: number; confirmations: number; failed: boolean;
+  } | null>(null);
 
-  // Sample data for demo purposes
-  const [demoTransaction] = useState({
-    stage: 'confirming' as TransactionStage,
-    confirmations: 8,
-    requiredConfirmations: 12,
-    blockNumber: 12345678,
-  });
+  useEffect(() => {
+    if (!isConnected || !address || !chainId) return;
+    let active = true;
+    apiService.getTodosByAddress(address, true, true, { chainId })
+      .then((res) => {
+        if (!active) return;
+        if (res.success && res.data) setTodos(res.data);
+        else setError(true);
+      })
+      .catch(() => { if (active) setError(true); });
+    return () => { active = false; };
+  }, [isConnected, address, chainId]);
 
-  // Sample activity data
-  const sampleActivityData = [
-    { date: '2025-12-01', count: 5, type: 'created' as const },
-    { date: '2025-12-01', count: 3, type: 'completed' as const },
-    { date: '2025-12-02', count: 8, type: 'created' as const },
-    { date: '2025-12-02', count: 6, type: 'completed' as const },
-    { date: '2025-12-02', count: 1, type: 'deleted' as const },
-    { date: '2025-12-03', count: 4, type: 'created' as const },
-    { date: '2025-12-03', count: 4, type: 'completed' as const },
-    { date: '2025-12-04', count: 6, type: 'created' as const },
-    { date: '2025-12-04', count: 3, type: 'completed' as const },
-    { date: '2025-12-05', count: 7, type: 'created' as const },
-    { date: '2025-12-05', count: 5, type: 'completed' as const },
-  ];
+  const latestTodo = todos[0];
+  const hash = latestTodo?.transactionHash;
+  useEffect(() => {
+    if (!provider || !hash) return;
+    let active = true;
+    const loadReceipt = async () => {
+      try {
+        const tx = await provider.getTransactionReceipt(hash);
+        const confirmations = await tx?.confirmations();
+        if (active) setReceipt(tx && confirmations !== undefined ? {
+          blockNumber: tx.blockNumber, confirmations, failed: tx.status === 0,
+        } : null);
+      } catch {
+        if (active) setReceipt(null);
+      }
+    };
+    void loadReceipt();
+    const interval = setInterval(loadReceipt, 15000);
+    return () => { active = false; clearInterval(interval); };
+  }, [provider, hash]);
+
+  const activityData = useMemo(() => {
+    const counts = new Map<string, { created: number; completed: number; deleted: number }>();
+    const bump = (iso: string | null | undefined, key: 'created' | 'completed' | 'deleted') => {
+      if (!iso) return;
+      const day = iso.split('T')[0];
+      const existing = counts.get(day) || { created: 0, completed: 0, deleted: 0 };
+      existing[key] += 1;
+      counts.set(day, existing);
+    };
+
+    for (const todo of todos) {
+      bump(todo.blockchainCreatedAt, 'created');
+      if (todo.completed && todo.blockchainCompletedAt) {
+        bump(todo.blockchainCompletedAt, 'completed');
+      }
+      if (todo.deleted && todo.deletedAt) {
+        bump(todo.deletedAt, 'deleted');
+      }
+    }
+
+    const points: Array<{ date: string; count: number; type: 'created' | 'completed' | 'deleted' }> = [];
+    for (const [date, c] of Array.from(counts.entries()).sort(([a], [b]) => a.localeCompare(b))) {
+      if (c.created > 0) points.push({ date, count: c.created, type: 'created' });
+      if (c.completed > 0) points.push({ date, count: c.completed, type: 'completed' });
+      if (c.deleted > 0) points.push({ date, count: c.deleted, type: 'deleted' });
+    }
+    return points;
+  }, [todos]);
+
+  const requiredConfirmations = getRequiredConfirmations(chainId);
+  const stage: TransactionStage = receipt?.failed ? 'failed'
+    : receipt && receipt.confirmations >= requiredConfirmations ? 'confirmed' : 'confirming';
 
   return (
     <div className="container mx-auto px-4 py-8 max-w-7xl">
@@ -46,7 +116,7 @@ const Analytics: React.FC = () => {
           Analytics Dashboard
         </h1>
         <p className="text-gray-600 dark:text-gray-400">
-          Real-time blockchain metrics, gas prices, and security insights
+          Network fees and task activity on the connected chain
         </p>
       </div>
 
@@ -67,27 +137,11 @@ const Analytics: React.FC = () => {
       {/* Gas Price Section */}
       <div className="mb-8">
         <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-4">Gas Prices</h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-          {!gasData.loading && (
-            <>
-              <div>
-                <p className="text-xs text-gray-600 dark:text-gray-400 mb-2 font-semibold">Compact View</p>
-                <GasPriceIndicator gasPriceGwei={gasData.current} variant="compact" />
-              </div>
-              <div>
-                <p className="text-xs text-gray-600 dark:text-gray-400 mb-2 font-semibold">Default View</p>
-                <GasPriceIndicator gasPriceGwei={gasData.current} variant="default" />
-              </div>
-              <div className="md:col-span-1">
-                <p className="text-xs text-gray-600 dark:text-gray-400 mb-2 font-semibold">Detailed View</p>
-                <GasPriceIndicator gasPriceGwei={gasData.current} variant="detailed" />
-              </div>
-            </>
-          )}
+        <div className="mb-4">
+          {gasData.loading ? 'Loading fees…' : gasData.error ? 'Gas price unavailable' :
+            <GasPriceIndicator gasPriceGwei={gasData.current} />}
         </div>
-
-        {/* Gas Trend Chart */}
-        <GasTrendChart hours={24} />
+        <GasTrendChart blocks={24} />
       </div>
 
       {/* Network & Activity Section */}
@@ -105,151 +159,28 @@ const Analytics: React.FC = () => {
           <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-4">
             Todo Activity
           </h2>
-          <ActivityChart data={sampleActivityData} days={7} />
+          {error ? <p>Task activity unavailable</p> : <ActivityChart data={activityData} days={7} />}
         </div>
       </div>
 
-      {/* Security Section */}
-      <div className="mb-8">
-        <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-4">
-          Security & Trust
-        </h2>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Trust Score Variants */}
-          <div className="space-y-4">
-            <div>
-              <p className="text-xs text-gray-600 dark:text-gray-400 mb-2 font-semibold">
-                Trust Score - Compact
-              </p>
-              <TrustScore
-                address={address ?? undefined}
-                transactionCount={42}
-                confirmations={10}
-                requiredConfirmations={12}
-                variant="compact"
-              />
+      {isConnected && !error && (
+        <section className="glass-layer-2 rounded-2xl p-6">
+          <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-4">
+            Latest task creation
+          </h2>
+          {latestTodo && receipt ? (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <ConfirmationProgress stage={stage} confirmations={receipt.confirmations}
+                requiredConfirmations={requiredConfirmations} blockNumber={receipt.blockNumber} />
+              <TransactionTimeline currentStage={stage} events={[{
+                stage, txHash: hash, blockNumber: receipt.blockNumber,
+                timestamp: new Date(latestTodo.blockchainCreatedAt).getTime(),
+                message: `Task #${latestTodo.blockchainId} creation`,
+              }]} />
             </div>
-            <div>
-              <p className="text-xs text-gray-600 dark:text-gray-400 mb-2 font-semibold">
-                Trust Score - Default
-              </p>
-              <TrustScore
-                address={address ?? undefined}
-                transactionCount={42}
-                confirmations={10}
-                requiredConfirmations={12}
-                variant="default"
-              />
-            </div>
-            <div>
-              <p className="text-xs text-gray-600 dark:text-gray-400 mb-2 font-semibold">
-                Trust Score - Detailed
-              </p>
-              <TrustScore
-                address={address ?? undefined}
-                transactionCount={42}
-                confirmations={10}
-                requiredConfirmations={12}
-                variant="detailed"
-              />
-            </div>
-          </div>
-
-          {/* Validation Badge Variants */}
-          <div className="space-y-4">
-            <div>
-              <p className="text-xs text-gray-600 dark:text-gray-400 mb-2 font-semibold">
-                Validation - Compact
-              </p>
-              <ValidationBadge variant="compact" />
-            </div>
-            <div>
-              <p className="text-xs text-gray-600 dark:text-gray-400 mb-2 font-semibold">
-                Validation - Default
-              </p>
-              <ValidationBadge variant="default" />
-            </div>
-            <div>
-              <p className="text-xs text-gray-600 dark:text-gray-400 mb-2 font-semibold">
-                Validation - Detailed
-              </p>
-              <ValidationBadge variant="detailed" />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Transaction Tracking Section */}
-      <div className="mb-8">
-        <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-4">
-          Transaction Tracking
-        </h2>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Confirmation Progress */}
-          <div className="glass-layer-2 rounded-2xl p-6">
-            <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-4">
-              Confirmation Progress
-            </h3>
-            <ConfirmationProgress
-              stage={demoTransaction.stage}
-              confirmations={demoTransaction.confirmations}
-              requiredConfirmations={demoTransaction.requiredConfirmations}
-              blockNumber={demoTransaction.blockNumber}
-              showDetails={true}
-            />
-          </div>
-
-          {/* Transaction Timeline */}
-          <div className="glass-layer-2 rounded-2xl p-6">
-            <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-4">
-              Transaction Timeline
-            </h3>
-            <TransactionTimeline
-              events={[
-                {
-                  stage: 'initiated',
-                  timestamp: Date.now() - 300000,
-                  message: 'Transaction initiated',
-                },
-                {
-                  stage: 'pending',
-                  timestamp: Date.now() - 240000,
-                  message: 'Submitted to mempool',
-                  txHash: '0x1234...5678',
-                },
-                {
-                  stage: 'confirming',
-                  timestamp: Date.now() - 180000,
-                  message: 'Mining confirmation 8/12',
-                  blockNumber: 12345678,
-                },
-              ]}
-              currentStage={demoTransaction.stage}
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Info Footer */}
-      <div className="glass-layer-1 rounded-2xl p-6 border-2 border-gray-200 dark:border-gray-700">
-        <div className="flex items-start gap-4">
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center flex-shrink-0 shadow-lg">
-            <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-          </div>
-          <div className="flex-1">
-            <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-1">
-              About Phase 4 Features
-            </h3>
-            <p className="text-sm text-gray-600 dark:text-gray-400 leading-relaxed">
-              This dashboard showcases Phase 4 data visualization features including real-time gas price monitoring,
-              historical trends, network activity metrics, security trust scores, and comprehensive transaction tracking.
-              All components are network-aware and update automatically based on your connected wallet and blockchain.
-            </p>
-          </div>
-        </div>
-      </div>
+          ) : <p>{latestTodo ? 'Transaction receipt unavailable' : 'No task creation to display'}</p>}
+        </section>
+      )}
     </div>
   );
 };

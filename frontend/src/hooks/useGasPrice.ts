@@ -11,13 +11,12 @@ interface GasPriceData {
   error: string | null;
 }
 
-// Etherscan API endpoints for different networks
+// Etherscan API endpoints for different networks (only queried when VITE_ETHERSCAN_API_KEY is configured)
 const API_ENDPOINTS: Record<number, string> = {
   1: 'https://api.etherscan.io/api',
-  11155111: 'https://api-sepolia.etherscan.io/api', // Sepolia
-  137: 'https://api.polygonscan.com/api', // Polygon
-  80002: 'https://api-amoy.polygonscan.com/api', // Amoy
-  // For other networks, we'll fallback to provider gasPrice
+  11155111: 'https://api-sepolia.etherscan.io/api',
+  137: 'https://api.polygonscan.com/api',
+  80002: 'https://api-amoy.polygonscan.com/api',
 };
 
 export const useGasPrice = (refreshInterval: number = 15000) => {
@@ -46,12 +45,12 @@ export const useGasPrice = (refreshInterval: number = 15000) => {
         setGasData(prev => ({ ...prev, loading: true, error: null }));
 
         const apiEndpoint = API_ENDPOINTS[chainId];
+        const apiKey = import.meta.env.VITE_ETHERSCAN_API_KEY;
 
-        if (apiEndpoint) {
-          // Use Etherscan/Polygonscan API for supported networks
+        if (apiEndpoint && apiKey) {
           try {
             const response = await fetch(
-              `${apiEndpoint}?module=gastracker&action=gasoracle&apikey=YourApiKeyToken`
+              `${apiEndpoint}?module=gastracker&action=gasoracle&apikey=${encodeURIComponent(apiKey)}`
             );
             const data = await response.json();
 
@@ -76,13 +75,13 @@ export const useGasPrice = (refreshInterval: number = 15000) => {
           }
         }
 
-        // Fallback to provider for unsupported networks or API failures
+        // Use EIP-1559 fee data directly from the connected RPC provider
         const feeData = await provider.getFeeData();
-        const gasPriceWei = feeData.gasPrice || BigInt(0);
+        const gasPriceWei = feeData.gasPrice ?? feeData.maxFeePerGas;
+        if (gasPriceWei == null) throw new Error('No fee data available');
         const gasPriceGwei = Number(gasPriceWei) / 1e9;
 
         if (mounted) {
-          // Estimate slow/standard/fast based on current price
           setGasData({
             slow: gasPriceGwei * 0.8,
             standard: gasPriceGwei,
@@ -124,36 +123,39 @@ export const useGasPrice = (refreshInterval: number = 15000) => {
   return gasData;
 };
 
-// Hook for historical gas price data (simulated for now)
-export const useHistoricalGasPrice = (hours: number = 24) => {
-  const { chainId } = useWeb3();
-  const [history, setHistory] = useState<Array<{ timestamp: number; price: number }>>([]);
+// eth_feeHistory returns consecutive blocks plus one prediction for the next block.
+export const useHistoricalGasPrice = (blocks: number = 24) => {
+  const { provider, chainId } = useWeb3();
+  const [history, setHistory] = useState<Array<{ blockNumber: number; price: number }>>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // Simulate historical data
-    // In production, this would fetch from a blockchain analytics API
-    const generateMockHistory = () => {
-      const now = Date.now();
-      const hourMs = 60 * 60 * 1000;
-      const dataPoints: Array<{ timestamp: number; price: number }> = [];
-
-      for (let i = hours; i >= 0; i--) {
-        const timestamp = now - i * hourMs;
-        // Generate realistic-looking gas prices with some variance
-        const basePrice = chainId === 1 ? 30 : 20; // Higher for mainnet
-        const variance = Math.sin(i / 4) * 10 + Math.random() * 5;
-        const price = Math.max(basePrice + variance, 1);
-
-        dataPoints.push({ timestamp, price });
+    let active = true;
+    setLoading(true);
+    setHistory([]);
+    const loadHistory = async () => {
+      try {
+        if (!provider || !chainId) return;
+        const count = Math.min(Math.max(Math.floor(blocks), 1), 1024);
+        const result = await provider.send('eth_feeHistory', [
+          `0x${count.toString(16)}`, 'latest', [],
+        ]);
+        const first = Number(result.oldestBlock);
+        if (!Number.isSafeInteger(first) || !Array.isArray(result.baseFeePerGas)) return;
+        const points = result.baseFeePerGas.slice(0, -1).map((fee: string, index: number) => ({
+          blockNumber: first + index,
+          price: Number(BigInt(fee)) / 1e9,
+        }));
+        if (active) setHistory(points);
+      } catch {
+        // No historical series is available on this network.
+      } finally {
+        if (active) setLoading(false);
       }
-
-      setHistory(dataPoints);
-      setLoading(false);
     };
-
-    generateMockHistory();
-  }, [hours, chainId]);
+    void loadHistory();
+    return () => { active = false; };
+  }, [provider, blocks, chainId]);
 
   return { history, loading };
 };

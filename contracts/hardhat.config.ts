@@ -5,7 +5,7 @@ import "dotenv/config";
 
 // Helper to get accounts array - only include if valid private key exists
 const getAccounts = () => {
-  const privateKey = process.env.PRIVATE_KEY;
+  const privateKey = process.env.PRIVATE_KEY?.replace(/^0x/, "");
   // Check if private key exists and is valid (64 hex characters)
   if (privateKey && privateKey.length === 64 && /^[0-9a-fA-F]+$/.test(privateKey)) {
     return [privateKey];

@@ -95,7 +95,7 @@ async function main() {
     proxyAdmin: adminAddress,
     deployer: deployer.address,
     timestamp: new Date().toISOString(),
-    version: "2.0.0",
+    version: await todoList.version(),
     blockNumber: (await ethers.provider.getBlockNumber()).toString(),
   };
 
@@ -114,6 +114,12 @@ async function main() {
 
   fs.writeFileSync(deploymentFile, JSON.stringify(deploymentInfo, null, 2));
   console.log("💾 Deployment info saved to:", deploymentFile, "\n");
+
+  // Both application clients read the canonical chain-specific deployment file.
+  fs.writeFileSync(
+    path.join(deploymentsDir, `deployment-${network.chainId}.json`),
+    JSON.stringify(deploymentInfo, null, 2)
+  );
 
   // Save to latest.json for easy reference
   const latestFile = path.join(deploymentsDir, "latest.json");

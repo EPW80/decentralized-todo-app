@@ -1,5 +1,7 @@
 import React from 'react';
+import { useWeb3 } from '../../contexts/Web3Context';
 import { useNetworkTheme } from '../../hooks/useNetworkTheme';
+import { getExplorerTxUrl } from '../../utils/explorer';
 import type { TransactionStage } from '../../types/transaction';
 import { getStageLabel, getStageColor, getStageIcon } from '../../types/transaction';
 
@@ -22,6 +24,7 @@ const TransactionTimeline: React.FC<TransactionTimelineProps> = ({
   currentStage,
   compact = false,
 }) => {
+  const { chainId } = useWeb3();
   const networkTheme = useNetworkTheme();
 
   const formatTime = (timestamp: number) => {
@@ -146,25 +149,38 @@ const TransactionTimeline: React.FC<TransactionTimelineProps> = ({
                 {/* Additional Details */}
                 {(event.txHash || event.blockNumber) && (
                   <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-gray-200">
-                    {event.txHash && (
-                      <a
-                        href={`https://etherscan.io/tx/${event.txHash}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-xs font-medium flex items-center gap-1 px-2 py-1 rounded-lg transition-colors hover:underline"
-                        style={{
-                          backgroundColor: `${stageColor}20`,
-                          color: stageColor,
-                        }}
-                      >
-                        <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-                        </svg>
-                        <span className="font-mono">
+                    {event.txHash && (() => {
+                      const explorerUrl = getExplorerTxUrl(chainId, event.txHash);
+                      return explorerUrl ? (
+                        <a
+                          href={explorerUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-xs font-medium flex items-center gap-1 px-2 py-1 rounded-lg transition-colors hover:underline"
+                          style={{
+                            backgroundColor: `${stageColor}20`,
+                            color: stageColor,
+                          }}
+                        >
+                          <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                          </svg>
+                          <span className="font-mono">
+                            {event.txHash.substring(0, 6)}...{event.txHash.substring(event.txHash.length - 4)}
+                          </span>
+                        </a>
+                      ) : (
+                        <span
+                          className="text-xs font-mono px-2 py-1 rounded-lg"
+                          style={{
+                            backgroundColor: `${stageColor}20`,
+                            color: stageColor,
+                          }}
+                        >
                           {event.txHash.substring(0, 6)}...{event.txHash.substring(event.txHash.length - 4)}
                         </span>
-                      </a>
-                    )}
+                      );
+                    })()}
                     {event.blockNumber && (
                       <span
                         className="text-xs font-medium px-2 py-1 rounded-lg flex items-center gap-1"

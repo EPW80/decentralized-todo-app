@@ -6,10 +6,10 @@
   "scripts": {
     "start": "TS_NODE_TRANSPILE_ONLY=true node -r ts-node/register src/index.ts",
     "dev": "nodemon --exec 'node -r ts-node/register' src/index.ts",
-    "build": "echo 'Backend is JavaScript + TypeScript (incremental migration) - no build step required'",
+    "build": "tsc --noEmit",
     "test": "jest --coverage",
     "test:watch": "jest --watch",
-    "lint": "eslint src/**/*.{js,ts}"
+    "lint": "eslint src --ext .js,.ts --max-warnings=0"
   },
   "keywords": [
     "blockchain",

@@ -140,6 +140,5 @@ jobs:
           name: build-artifacts
           path: |
             contracts/artifacts
-            backend/dist
             frontend/dist
           retention-days: 7
