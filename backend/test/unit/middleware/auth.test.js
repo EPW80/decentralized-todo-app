@@ -7,6 +7,7 @@ const {
   validateAddress,
   ensureOwnership
 } = require('../../../src/middleware/auth');
+const { issueNonce, clearNonces } = require('../../../src/services/nonceStore');
 
 jest.mock('../../../src/utils/logger', () => ({
   error: jest.fn(),
@@ -21,6 +22,7 @@ describe('Auth Middleware', () => {
   let req, res, next;
 
   beforeEach(() => {
+    clearNonces();
     req = {
       params: {},
       query: {},
@@ -36,9 +38,9 @@ describe('Auth Middleware', () => {
   });
 
   describe('verifyWalletSignature', () => {
-    it('should verify valid wallet signature and call next', async () => {
+    it('should verify valid wallet signature with issued nonce and call next', async () => {
       const wallet = ethers.Wallet.createRandom();
-      const message = 'Login to Todo App - Nonce: 12345';
+      const { message } = issueNonce(wallet.address);
       const signature = await wallet.signMessage(message);
 
       req.body = {
@@ -52,6 +54,52 @@ describe('Auth Middleware', () => {
       expect(req.userAddress).toBe(wallet.address.toLowerCase());
       expect(next).toHaveBeenCalled();
       expect(res.status).not.toHaveBeenCalled();
+    });
+
+    it('rejects a genuine signature at the nonce expiry boundary', async () => {
+      const { NONCE_TTL_MS } = require('../../../src/services/nonceStore');
+      const wallet = ethers.Wallet.createRandom();
+      const { message, timestamp } = issueNonce(wallet.address);
+      req.body = { address: wallet.address, signature: await wallet.signMessage(message), message };
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(timestamp + NONCE_TTL_MS);
+      try {
+        await verifyWalletSignature(req, res, next);
+        expect(next).not.toHaveBeenCalled();
+        expect(res.status).toHaveBeenCalledWith(401);
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+    it('should reject replayed signature with same nonce', async () => {
+      const wallet = ethers.Wallet.createRandom();
+      const { message } = issueNonce(wallet.address);
+      const signature = await wallet.signMessage(message);
+
+      req.body = { address: wallet.address, signature, message };
+      await verifyWalletSignature(req, res, next);
+      expect(next).toHaveBeenCalledTimes(1);
+
+      const next2 = jest.fn();
+      await verifyWalletSignature(req, res, next2);
+      expect(next2).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(401);
+      expect(res.json).toHaveBeenCalledWith({
+        success: false,
+        error: 'Invalid, expired, or already used nonce'
+      });
+    });
+
+    it('should reject unissued arbitrary signed messages', async () => {
+      const wallet = ethers.Wallet.createRandom();
+      const message = 'Arbitrary message without nonce';
+      const signature = await wallet.signMessage(message);
+
+      req.body = { address: wallet.address, signature, message };
+      await verifyWalletSignature(req, res, next);
+
+      expect(res.status).toHaveBeenCalledWith(401);
+      expect(next).not.toHaveBeenCalled();
     });
 
     it('should reject when address is missing', async () => {
@@ -140,7 +188,7 @@ describe('Auth Middleware', () => {
 
     it('should handle case-insensitive address comparison', async () => {
       const wallet = ethers.Wallet.createRandom();
-      const message = 'Login to Todo App';
+      const { message } = issueNonce(wallet.address);
       const signature = await wallet.signMessage(message);
 
       req.body = {

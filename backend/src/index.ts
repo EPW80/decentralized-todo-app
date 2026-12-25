@@ -5,7 +5,7 @@ import "dotenv/config";
 const validateEnv = require("./config/validateEnv");
 validateEnv();
 
-import express, { Application, Request, Response, NextFunction } from "express";
+import express, { Application } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
@@ -22,6 +22,8 @@ const todoRoutes = require("./routes/todoRoutes");
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const healthRoutes = require("./routes/healthRoutes");
 // eslint-disable-next-line @typescript-eslint/no-var-requires
+const ipfsRoutes = require("./routes/ipfsRoutes");
+// eslint-disable-next-line @typescript-eslint/no-var-requires
 const errorHandler = require("./middleware/errorHandler");
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const logger = require("./utils/logger");
@@ -31,61 +33,11 @@ const requestLogger = require("./middleware/requestLogger");
 const app: Application = express();
 const PORT = process.env.PORT || 5000;
 
-/**
- * Validate environment variables at startup
- */
-function validateEnvironment(): void {
-  const insecureSecrets = [
-    "your_super_secret_jwt_key_change_this_in_production",
-    "secret",
-    "change_me",
-    "jwt_secret",
-    "test",
-  ];
-
-  const secret = process.env.JWT_SECRET || "";
-
-  if (insecureSecrets.includes(secret.toLowerCase()) || secret.length < 32) {
-    logger.error("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
-    logger.error("⚠️  SECURITY ERROR: JWT_SECRET is not set or is insecure!");
-    logger.error("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
-    logger.error("Please set a strong JWT_SECRET in your .env file");
-    logger.error("Minimum 32 characters required");
-    logger.error("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
-
-    if (process.env.NODE_ENV === "production") {
-      logger.error("Exiting due to security risk in production...");
-      process.exit(1);
-    } else {
-      logger.warn(
-        "⚠️  Continuing in development mode with insecure JWT_SECRET",
-      );
-    }
-  }
-
-  // Validate required environment variables
-  const required = ["MONGODB_URI", "JWT_SECRET"];
-  const missing = required.filter((key) => !process.env[key]);
-
-  if (missing.length > 0) {
-    logger.error(
-      `Missing required environment variables: ${missing.join(", ")}`,
-    );
-    logger.error("Please check your .env file");
-    process.exit(1);
-  }
-
-  logger.info("✓ Environment validation passed");
-}
-
-// Validate environment before initializing app
-validateEnvironment();
-
 // Middleware
 app.use(helmet()); // Security headers
 
 // Improved CORS with multiple origins support
-const corsOriginEnv = process.env.CORS_ORIGIN || "http://localhost:3000";
+const corsOriginEnv = process.env.CORS_ORIGIN || "http://localhost:5173";
 const allowAllOrigins = corsOriginEnv === "*";
 const corsOrigins = allowAllOrigins
   ? []
@@ -141,22 +93,7 @@ const standardLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-// Strict limiter for expensive blockchain operations
-const strictLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 10, // 10 requests per 15 minutes for expensive operations
-  message: {
-    success: false,
-    error: "Too many requests for this operation, please try again later.",
-  },
-  standardHeaders: true,
-  legacyHeaders: false,
-});
-
 app.use("/api/", standardLimiter);
-
-// Export limiters for use in routes
-app.locals["strictLimiter"] = strictLimiter;
 
 // Routes
 app.use("/api/health", healthRoutes);
@@ -164,6 +101,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/todos", todoRoutes);
 
 // Error handling middleware (must be last)
+app.use("/api/ipfs", ipfsRoutes);
 app.use(errorHandler);
 
 // Initialize application

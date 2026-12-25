@@ -25,6 +25,29 @@ api.interceptors.request.use(
   },
 );
 
+// Clear expired/invalid JWTs and notify Web3Context
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error?.response?.status;
+    const url: string = error?.config?.url || "";
+    const isAuthEndpoint =
+      url.includes("/auth/login") || url.includes("/auth/nonce");
+
+    if (status === 401 && !isAuthEndpoint && typeof window !== "undefined") {
+      const token = localStorage.getItem("authToken");
+      if (!token || error.config?.headers?.Authorization !== `Bearer ${token}`) {
+        return Promise.reject(error);
+      }
+      localStorage.removeItem("authToken");
+      localStorage.removeItem("walletConnected");
+      window.dispatchEvent(new CustomEvent("auth:expired"));
+    }
+
+    return Promise.reject(error);
+  },
+);
+
 // API methods
 export const apiService = {
   // Health check
@@ -46,6 +69,18 @@ export const apiService = {
       message,
     });
     return response.data;
+  },
+
+  // Pin task description to IPFS via authenticated backend proxy
+  async pinDescription(description: string): Promise<string> {
+    const response = await api.post<ApiResponse<{ ipfsUri: string }>>(
+      "/ipfs/pin",
+      { description },
+    );
+    if (!response.data.success || !response.data.data?.ipfsUri) {
+      throw new Error(response.data.error || "Failed to pin description to IPFS");
+    }
+    return response.data.data.ipfsUri;
   },
 
   // Get todos by address

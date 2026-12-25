@@ -1,4 +1,4 @@
-const { isIpfsCid, extractCid, resolveDescription } = require('../../src/services/ipfsService');
+const { isIpfsCid, extractCid, pinDescription, resolveDescription } = require('../../src/services/ipfsService');
 
 // Mock global fetch for gateway calls
 const originalFetch = global.fetch;
@@ -80,7 +80,60 @@ describe('ipfsService', () => {
 
       const result = await resolveDescription('ipfs://QmWeirdFormat');
       expect(result.cid).toBe('QmWeirdFormat');
-      expect(result.text).toContain('no description field');
+      expect(result.text).toBe('ipfs://QmWeirdFormat');
+    });
+
+    it('skips invalid descriptions and retries the dedicated, public and dweb gateways in order', async () => {
+      const original = process.env.PINATA_GATEWAY_URL;
+      process.env.PINATA_GATEWAY_URL = 'https://dedicated.example/ipfs/';
+      try {
+        global.fetch = jest.fn()
+          .mockResolvedValueOnce({ok: true, json: async () => ({description: 'a'.repeat(501)})})
+          .mockResolvedValueOnce({ok: true, json: async () => ({description: ' '})})
+          .mockRejectedValueOnce(new Error('unavailable'))
+          .mockResolvedValueOnce({ok: true, json: async () => ({description: 'Recovered'})});
+        await expect(resolveDescription('ipfs://QmExample')).resolves.toEqual({
+          cid: 'QmExample', text: 'Recovered',
+        });
+        expect(global.fetch.mock.calls[0][0]).toBe('https://dedicated.example/ipfs/QmExample');
+        expect(global.fetch.mock.calls[3][0]).toBe('https://dweb.link/ipfs/QmExample');
+      } finally {
+        if (original === undefined) delete process.env.PINATA_GATEWAY_URL;
+        else process.env.PINATA_GATEWAY_URL = original;
+      }
+    });
+  });
+
+  describe('pinDescription', () => {
+    const originalPinataJwt = process.env.PINATA_JWT;
+
+    afterEach(() => {
+      if (originalPinataJwt === undefined) {
+        delete process.env.PINATA_JWT;
+      } else {
+        process.env.PINATA_JWT = originalPinataJwt;
+      }
+    });
+
+    it('should throw 503 error when PINATA_JWT is missing', async () => {
+      delete process.env.PINATA_JWT;
+
+      await expect(pinDescription('Buy milk')).rejects.toThrow('PINATA_JWT is missing');
+    });
+
+    it('should pin description to Pinata and return ipfs:// URI', async () => {
+      process.env.PINATA_JWT = 'test-pinata-jwt';
+      global.fetch = jest.fn().mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ IpfsHash: 'QmPinnedHash123' }),
+      });
+
+      const uri = await pinDescription('Buy milk');
+      expect(uri).toBe('ipfs://QmPinnedHash123');
+      expect(global.fetch).toHaveBeenCalledWith(
+        'https://api.pinata.cloud/pinning/pinJSONToIPFS',
+        expect.objectContaining({ method: 'POST' }),
+      );
     });
   });
 });

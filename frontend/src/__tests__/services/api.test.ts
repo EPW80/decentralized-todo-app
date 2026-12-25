@@ -22,6 +22,31 @@ vi.mock('axios', () => {
 // Get the mock instance that apiService uses
 const mockAxios = axios.create() as any;
 
+const rejectResponse = mockAxios.interceptors.response.use.mock.calls[0][1];
+
+describe('session expiry', () => {
+  it('clears only the session that produced the 401', async () => {
+    vi.mocked(localStorage.getItem).mockReturnValue('current');
+    const expired = vi.fn();
+    window.addEventListener('auth:expired', expired);
+    try {
+      for (const token of ['old', 'current']) {
+        const error = {
+          response: { status: 401 },
+          config: { url: '/todos/owner', headers: { Authorization: `Bearer ${token}` } },
+        };
+        await expect(rejectResponse(error)).rejects.toBe(error);
+        expect(expired).toHaveBeenCalledTimes(token === 'old' ? 0 : 1);
+      }
+      expect(localStorage.removeItem).toHaveBeenCalledWith('authToken');
+      expect(localStorage.removeItem).toHaveBeenCalledWith('walletConnected');
+    } finally {
+      window.removeEventListener('auth:expired', expired);
+      vi.mocked(localStorage.getItem).mockReset();
+    }
+  });
+});
+
 describe('apiService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -208,6 +233,19 @@ describe('apiService', () => {
       await expect(apiService.syncTodoFromBlockchain(1, '99')).rejects.toEqual(
         expect.objectContaining({ response: expect.objectContaining({ status: 500 }) })
       );
+    });
+  });
+
+  describe('pinDescription', () => {
+    it('calls POST /ipfs/pin and returns ipfsUri', async () => {
+      mockAxios.post.mockResolvedValue({
+        data: { success: true, data: { ipfsUri: 'ipfs://QmTest' } },
+      });
+
+      const uri = await apiService.pinDescription('Buy milk');
+
+      expect(mockAxios.post).toHaveBeenCalledWith('/ipfs/pin', { description: 'Buy milk' });
+      expect(uri).toBe('ipfs://QmTest');
     });
   });
 

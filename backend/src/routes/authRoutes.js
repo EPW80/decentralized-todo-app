@@ -1,6 +1,11 @@
 const express = require("express");
 const logger = require("../utils/logger");
-const { verifyWalletSignature, generateToken } = require("../middleware/auth");
+const {
+  verifyWalletSignature,
+  generateToken,
+  validateAddress,
+} = require("../middleware/auth");
+const { issueNonce } = require("../services/nonceStore");
 const router = express.Router();
 
 /**
@@ -42,19 +47,16 @@ router.post("/login", verifyWalletSignature, (req, res) => {
 
 /**
  * GET /api/auth/nonce/:address
- * Get a nonce for the user to sign
- * This helps prevent replay attacks
+ * Get a single-use, expiring nonce for the user to sign
  */
-router.get("/nonce/:address", (req, res) => {
+router.get("/nonce/:address", validateAddress, (req, res) => {
   const { address } = req.params;
-
-  // Generate a simple nonce (in production, you might want to store these)
-  const nonce = Math.floor(Math.random() * 1000000);
-  const timestamp = Date.now();
+  res.set("Cache-Control", "no-store");
+  const { nonce, timestamp, message } = issueNonce(address);
 
   res.json({
     success: true,
-    message: `Sign this message to authenticate with the Todo App.\n\nAddress: ${address}\nNonce: ${nonce}\nTimestamp: ${timestamp}`,
+    message,
     nonce,
     timestamp,
   });
