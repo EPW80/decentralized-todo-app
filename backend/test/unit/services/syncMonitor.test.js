@@ -205,10 +205,10 @@ describe('SyncMonitor', () => {
       expect(Todo.find).not.toHaveBeenCalled();
     });
 
-    it('should query database for non-deleted tasks on the chain', async () => {
+    it('should query database for active and deleted tasks on the chain', async () => {
       await syncMonitor.checkChainSync(chainId);
 
-      expect(Todo.find).toHaveBeenCalledWith({ chainId, deleted: false });
+      expect(Todo.find).toHaveBeenCalledWith({ chainId });
     });
 
     it('should check each task against blockchain state', async () => {
@@ -439,6 +439,86 @@ describe('SyncMonitor', () => {
         BigInt('1'),
         BigInt(1700000000),
       );
+    });
+
+    it('recovers a missed restore and edit when the owner has only trashed tasks', async () => {
+      const doc = { blockchainId: '1', owner: 'owner', deleted: true, save: jest.fn() };
+      Todo.find.mockReturnValue({ select: jest.fn().mockReturnThis(), lean: async () => [doc] });
+      Todo.findByBlockchainId = jest.fn().mockResolvedValue(doc);
+      mockBlockchainService.contracts[chainId] = {
+        getUserTaskDetailsPaginated: async () => [{
+          id: 1n, owner: 'owner', deleted: false, completed: true,
+          description: 'Edited', createdAt: 100n, completedAt: 200n,
+        }],
+      };
+      await syncMonitor.checkChainSync(chainId);
+      expect(doc).toMatchObject({deleted: false, completed: true, description: 'Edited'});
+      expect(doc.save).toHaveBeenCalled();
+    });
+
+    it('should batch by owner using getUserTaskDetails when available', async () => {
+      const dbTasks = [
+        { blockchainId: '1', owner: '0xowner1', completed: false, deleted: false },
+        { blockchainId: '2', owner: '0xowner1', completed: false, deleted: false },
+      ];
+
+      Todo.find.mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue(dbTasks),
+        }),
+      });
+
+      const getUserTaskDetails = jest.fn().mockResolvedValue([
+        { id: BigInt(1), owner: '0xowner1', description: 'First', completed: true, deleted: false, completedAt: BigInt(1700000000) },
+        { id: BigInt(2), owner: '0xowner1', description: 'Second', completed: false, deleted: true },
+      ]);
+
+      mockBlockchainService.contracts[chainId] = { getUserTaskDetails };
+      const docs = dbTasks.map(task => ({ ...task, save: jest.fn() }));
+      Todo.findByBlockchainId.mockImplementation(async (_, id) => docs[Number(id) - 1]);
+
+      await syncMonitor.checkChainSync(chainId);
+
+      expect(getUserTaskDetails).toHaveBeenCalledTimes(1);
+      expect(getUserTaskDetails).toHaveBeenCalledWith('0xowner1', true);
+      expect(docs[0].completed).toBe(true);
+      expect(docs[1].deleted).toBe(true);
+      for (const doc of docs) expect(doc.save).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('retryFailedIpfsResolutions', () => {
+    it('should re-resolve error docs and mark them synced when gateway succeeds', async () => {
+      const originalFetch = global.fetch;
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ description: 'Recovered text' }),
+      });
+
+      const mockDoc = {
+        _id: 'doc10',
+        blockchainId: '10',
+        ipfsCid: 'QmRecover123',
+        description: 'ipfs://QmRecover123',
+        syncStatus: 'error',
+        save: jest.fn().mockResolvedValue(true),
+      };
+
+      Todo.find = jest.fn().mockReturnValue({
+        sort: jest.fn().mockReturnThis(),
+        limit: jest.fn().mockReturnThis(),
+        lean: jest.fn().mockResolvedValue([mockDoc]),
+      });
+      Todo.updateOne = jest.fn();
+
+      await syncMonitor.retryFailedIpfsResolutions(31337);
+
+      expect(Todo.updateOne).toHaveBeenCalledWith(
+        { _id: mockDoc._id, ipfsCid: mockDoc.ipfsCid, syncStatus: 'error' },
+        { $set: { description: 'Recovered text', syncStatus: 'synced', lastSyncedAt: expect.any(Date) } }
+      );
+
+      global.fetch = originalFetch;
     });
   });
 });

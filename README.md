@@ -261,7 +261,9 @@ VITE_PINATA_GATEWAY_URL=https://your-gateway.mypinata.cloud  # For resolving IPF
 - No private keys in client code; all signing via MetaMask
 
 The API stores login challenges in memory for five minutes. Use a single backend
-instance or route both login requests to the same instance.
+instance or route both login requests to the same instance. Startup removes the
+legacy 24-hour error TTL index if present, which requires index management access
+on the todos collection.
 
 ## IPFS Integration
 

@@ -123,29 +123,19 @@ describe('Contract Event Validation', () => {
         scriptCode = fs.readFileSync(scriptPath, 'utf8');
       });
 
-      test('should reference TaskCreated (not TaskAdded)', () => {
-        expect(scriptCode).toContain('TaskCreated');
-        expect(scriptCode).not.toContain('TaskAdded');
+      test('uses the shared event replay with an explicit end block', () => {
+        expect(scriptCode).toContain('resyncFromBlock(chainId, fromBlock, toBlock)');
+        expect(scriptCode).not.toContain('blockchainService.initialize(');
       });
 
-      test('should use syncTaskCreated (not handleTaskAdded)', () => {
-        expect(scriptCode).toContain('syncTaskCreated');
-        expect(scriptCode).not.toContain('handleTaskAdded');
+      test('rejects reversed ranges before opening connections', async () => {
+        const syncBlock = require('../../src/scripts/syncSpecificBlock');
+        await expect(syncBlock(31337, 12, 5)).rejects.toThrow('Usage');
       });
 
-      test('should have correct method calls for all events', () => {
-        const methodMappings = {
-          'TaskCreated': 'syncTaskCreated',
-          'TaskCompleted': 'syncTaskCompleted',
-          'TaskDeleted': 'syncTaskDeleted',
-          'TaskRestored': 'syncTaskRestored'
-        };
-
-        Object.entries(methodMappings).forEach(([event, method]) => {
-          if (scriptCode.includes(event)) {
-            expect(scriptCode).toContain(method);
-          }
-        });
+      test('both application ABIs match the compiler output', () => {
+        expect(require('../../src/contracts/TodoListV2.abi.json')).toEqual(contractABI);
+        expect(require('../../../frontend/src/contracts/TodoListV2ABI.json')).toEqual(contractABI);
       });
     });
   });
