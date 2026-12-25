@@ -2,6 +2,11 @@ const { expect } = require("chai");
 const { ethers, upgrades } = require("hardhat");
 const { loadFixture, time } = require("@nomicfoundation/hardhat-toolbox/network-helpers");
 
+async function transactionTimestamp(tx) {
+  const receipt = await tx.wait();
+  return (await ethers.provider.getBlock(receipt.blockNumber)).timestamp;
+}
+
 describe("TodoListV2", function () {
   // Fixture to deploy the upgradeable contract
   async function deployTodoListV2Fixture() {
@@ -148,9 +153,10 @@ describe("TodoListV2", function () {
     it("Should emit event when pausing", async function () {
       const { proxy, owner } = await loadFixture(deployTodoListV2Fixture);
 
-      await expect(proxy.connect(owner).pause())
+      const tx = await proxy.connect(owner).pause();
+      await expect(tx)
         .to.emit(proxy, "ContractPaused")
-        .withArgs(owner.address, await time.latest() + 1);
+        .withArgs(owner.address, await transactionTimestamp(tx));
     });
 
     it("Should allow admin to unpause contract", async function () {
@@ -168,9 +174,10 @@ describe("TodoListV2", function () {
 
       await proxy.connect(owner).pause();
 
-      await expect(proxy.connect(owner).unpause())
+      const tx = await proxy.connect(owner).unpause();
+      await expect(tx)
         .to.emit(proxy, "ContractUnpaused")
-        .withArgs(owner.address, await time.latest() + 1);
+        .withArgs(owner.address, await transactionTimestamp(tx));
     });
 
     it("Should not allow task creation when paused", async function () {
@@ -214,9 +221,10 @@ describe("TodoListV2", function () {
     it("Should emit event when activating circuit breaker", async function () {
       const { proxy, owner } = await loadFixture(deployTodoListV2Fixture);
 
-      await expect(proxy.connect(owner).activateCircuitBreaker())
+      const tx = await proxy.connect(owner).activateCircuitBreaker();
+      await expect(tx)
         .to.emit(proxy, "CircuitBreakerActivated")
-        .withArgs(owner.address, await time.latest() + 1);
+        .withArgs(owner.address, await transactionTimestamp(tx));
     });
 
     it("Should allow admin to deactivate circuit breaker", async function () {
@@ -233,9 +241,10 @@ describe("TodoListV2", function () {
 
       await proxy.connect(owner).activateCircuitBreaker();
 
-      await expect(proxy.connect(owner).deactivateCircuitBreaker())
+      const tx = await proxy.connect(owner).deactivateCircuitBreaker();
+      await expect(tx)
         .to.emit(proxy, "CircuitBreakerDeactivated")
-        .withArgs(owner.address, await time.latest() + 1);
+        .withArgs(owner.address, await transactionTimestamp(tx));
     });
 
     it("Should block task creation when circuit breaker active", async function () {
@@ -434,9 +443,11 @@ describe("TodoListV2", function () {
     it("Should emit TaskCreated event", async function () {
       const { proxy, user1 } = await loadFixture(deployTodoListV2Fixture);
 
-      await expect(proxy.connect(user1).createTask("Test task", 0))
+      await time.setNextBlockTimestamp((await time.latest()) + 60);
+      const tx = await proxy.connect(user1).createTask("Test task", 0);
+      await expect(tx)
         .to.emit(proxy, "TaskCreated")
-        .withArgs(1, user1.address, "Test task", await time.latest() + 1, 0);
+        .withArgs(1, user1.address, "Test task", await transactionTimestamp(tx), 0);
     });
 
     it("Should store task with correct properties including deleted flag", async function () {
@@ -492,9 +503,10 @@ describe("TodoListV2", function () {
       await proxy.connect(user1).createTask("Task to delete", 0);
       await time.increase(2);
 
-      await expect(proxy.connect(user1).deleteTask(1))
+      const tx = await proxy.connect(user1).deleteTask(1);
+      await expect(tx)
         .to.emit(proxy, "TaskDeleted")
-        .withArgs(1, user1.address, await time.latest() + 1);
+        .withArgs(1, user1.address, await transactionTimestamp(tx));
     });
 
     it("Should restore a deleted task", async function () {
@@ -519,9 +531,10 @@ describe("TodoListV2", function () {
       await proxy.connect(user1).deleteTask(1);
       await time.increase(2);
 
-      await expect(proxy.connect(user1).restoreTask(1))
+      const tx = await proxy.connect(user1).restoreTask(1);
+      await expect(tx)
         .to.emit(proxy, "TaskRestored")
-        .withArgs(1, user1.address, await time.latest() + 1);
+        .withArgs(1, user1.address, await transactionTimestamp(tx));
     });
 
     it("Should not allow restoring non-deleted task", async function () {
@@ -590,9 +603,10 @@ describe("TodoListV2", function () {
       await proxy.connect(user1).createTask("Task to complete", 0);
       await time.increase(2);
 
-      await expect(proxy.connect(user1).completeTask(1))
+      const tx = await proxy.connect(user1).completeTask(1);
+      await expect(tx)
         .to.emit(proxy, "TaskCompleted")
-        .withArgs(1, user1.address, await time.latest() + 1);
+        .withArgs(1, user1.address, await transactionTimestamp(tx));
     });
 
     it("Should not allow completing already completed task", async function () {
@@ -946,11 +960,12 @@ describe("TodoListV2", function () {
       const { proxy, user1 } = await loadFixture(deployTodoListV2Fixture);
 
       const futureDate = (await time.latest()) + 86400;
-      const currentTime = await time.latest();
+      await time.setNextBlockTimestamp((await time.latest()) + 60);
 
-      await expect(proxy.connect(user1).createTask("Task", futureDate))
+      const tx = await proxy.connect(user1).createTask("Task", futureDate);
+      await expect(tx)
         .to.emit(proxy, "TaskCreated")
-        .withArgs(1, user1.address, "Task", currentTime + 1, futureDate);
+        .withArgs(1, user1.address, "Task", await transactionTimestamp(tx), futureDate);
     });
   });
 
@@ -972,11 +987,11 @@ describe("TodoListV2", function () {
 
       await proxy.connect(user1).createTask("Original", 0);
       await time.increase(2);
-      const currentTime = await time.latest();
 
-      await expect(proxy.connect(user1).updateTask(1, "Updated"))
+      const tx = await proxy.connect(user1).updateTask(1, "Updated");
+      await expect(tx)
         .to.emit(proxy, "TaskUpdated")
-        .withArgs(1, user1.address, "Original", "Updated", currentTime + 1);
+        .withArgs(1, user1.address, "Original", "Updated", await transactionTimestamp(tx));
     });
 
     it("Should not allow empty description update", async function () {
