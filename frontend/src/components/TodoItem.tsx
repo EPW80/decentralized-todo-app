@@ -3,6 +3,7 @@ import { useWeb3 } from '../contexts/Web3Context';
 import { blockchainService } from '../services/blockchain';
 import { HexagonPattern, DigitalGrid, BlockchainBorder } from './patterns';
 import { getNetworkTheme } from '../config/networkThemes';
+import { getExplorerTxUrl } from '../config/chains';
 import Tooltip from './Tooltip';
 import CopyButton from './CopyButton';
 import type { Todo } from '../types/todo';
@@ -31,6 +32,7 @@ const TodoItem: React.FC<TodoItemProps> = ({
 
   // Get the theme for the network this todo was created on
   const todoNetworkTheme = getNetworkTheme(todo.chainId);
+  const explorerTxUrl = getExplorerTxUrl(localTodo.chainId, localTodo.transactionHash);
   const isOnDifferentNetwork = chainId !== todo.chainId;
 
   // Update local state when prop changes
@@ -498,36 +500,38 @@ const TodoItem: React.FC<TodoItemProps> = ({
                   </span>
                 </Tooltip>
 
-                <Tooltip
-                  content={
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs">{localTodo.transactionHash}</span>
-                      <CopyButton
-                        text={localTodo.transactionHash}
-                        variant="icon"
-                        className="opacity-70 hover:opacity-100"
-                      />
-                    </div>
-                  }
-                  position="top"
-                  delay={200}
-                >
-                  <a
-                    href={`https://etherscan.io/tx/${localTodo.transactionHash}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-xs font-medium flex items-center gap-1 px-2 py-1 rounded transition-colors hover:underline"
-                    style={{
-                      color: todoNetworkTheme.primaryColor,
-                    }}
+                {explorerTxUrl && (
+                  <Tooltip
+                    content={
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs">{localTodo.transactionHash}</span>
+                        <CopyButton
+                          text={localTodo.transactionHash}
+                          variant="icon"
+                          className="opacity-70 hover:opacity-100"
+                        />
+                      </div>
+                    }
+                    position="top"
+                    delay={200}
                   >
-                    <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-                    </svg>
-                    <span className="hidden sm:inline">View TX</span>
-                    <span className="sm:hidden">TX</span>
-                  </a>
-                </Tooltip>
+                    <a
+                      href={explorerTxUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs font-medium flex items-center gap-1 px-2 py-1 rounded transition-colors hover:underline"
+                      style={{
+                        color: todoNetworkTheme.primaryColor,
+                      }}
+                    >
+                      <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                      </svg>
+                      <span className="hidden sm:inline">View TX</span>
+                      <span className="sm:hidden">TX</span>
+                    </a>
+                  </Tooltip>
+                )}
               </div>
             </div>
           </div>

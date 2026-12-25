@@ -12,7 +12,7 @@ import TransactionTimeline from '../components/transaction/TransactionTimeline';
 import type { TransactionStage } from '../types/transaction';
 
 const Analytics: React.FC = () => {
-  const { address, isConnected } = useWeb3();
+  const { address, chainId, isConnected } = useWeb3();
   const gasData = useGasPrice();
 
   // Sample data for demo purposes
@@ -205,6 +205,7 @@ const Analytics: React.FC = () => {
               Transaction Timeline
             </h3>
             <TransactionTimeline
+              chainId={chainId}
               events={[
                 {
                   stage: 'initiated',
