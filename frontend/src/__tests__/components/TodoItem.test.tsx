@@ -102,6 +102,14 @@ describe('TodoItem Component', () => {
     expect(screen.getByText('Buy groceries')).toBeInTheDocument();
   });
 
+  it('enters and cancels inline editing', () => {
+    renderTodoItem();
+    fireEvent.click(screen.getByTitle('Edit task'));
+    expect(screen.getByLabelText('Task description')).toHaveValue('Buy groceries');
+    fireEvent.click(screen.getByTitle('Cancel'));
+    expect(screen.getByText('Buy groceries')).toBeInTheDocument();
+  });
+
   it('renders todo with blockchain ID', () => {
     renderTodoItem();
     expect(screen.getByText(/#123/i)).toBeInTheDocument();
