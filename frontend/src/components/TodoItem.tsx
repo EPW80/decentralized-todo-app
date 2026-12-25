@@ -5,6 +5,7 @@ import { apiService } from '../services/api';
 import { getExplorerTxUrl } from '../utils/explorer';
 import { HexagonPattern, DigitalGrid, BlockchainBorder } from './patterns';
 import { getNetworkTheme } from '../config/networkThemes';
+import { getExplorerTxUrl } from '../config/chains';
 import Tooltip from './Tooltip';
 import CopyButton from './CopyButton';
 import type { Todo } from '../types/todo';
@@ -33,8 +34,8 @@ const TodoItem: React.FC<TodoItemProps> = ({
 
   // Get the theme for the network this todo was created on
   const todoNetworkTheme = getNetworkTheme(todo.chainId);
-  const isOnDifferentNetwork = chainId !== null && chainId !== todo.chainId;
   const explorerTxUrl = getExplorerTxUrl(localTodo.chainId, localTodo.transactionHash);
+  const isOnDifferentNetwork = chainId !== todo.chainId;
 
   // Update local state when prop changes
   React.useEffect(() => {
@@ -526,7 +527,7 @@ const TodoItem: React.FC<TodoItemProps> = ({
                   </span>
                 </Tooltip>
 
-                {localTodo.transactionHash && (
+                {explorerTxUrl && (
                   <Tooltip
                     content={
                       <div className="flex items-center gap-2">
@@ -541,27 +542,21 @@ const TodoItem: React.FC<TodoItemProps> = ({
                     position="top"
                     delay={200}
                   >
-                    {explorerTxUrl ? (
-                      <a
-                        href={explorerTxUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-xs font-medium flex items-center gap-1 px-2 py-1 rounded transition-colors hover:underline"
-                        style={{
-                          color: todoNetworkTheme.primaryColor,
-                        }}
-                      >
-                        <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-                        </svg>
-                        <span className="hidden sm:inline">View TX</span>
-                        <span className="sm:hidden">TX</span>
-                      </a>
-                    ) : (
-                      <span className="text-xs font-mono text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-800 px-2 py-1 rounded">
-                        {localTodo.transactionHash.slice(0, 8)}...
-                      </span>
-                    )}
+                    <a
+                      href={explorerTxUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs font-medium flex items-center gap-1 px-2 py-1 rounded transition-colors hover:underline"
+                      style={{
+                        color: todoNetworkTheme.primaryColor,
+                      }}
+                    >
+                      <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                      </svg>
+                      <span className="hidden sm:inline">View TX</span>
+                      <span className="sm:hidden">TX</span>
+                    </a>
                   </Tooltip>
                 )}
               </div>

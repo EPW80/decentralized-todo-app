@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useWeb3 } from '../contexts/Web3Context';
 import { networkThemes } from '../config/networkThemes';
+import { getAddChainParameters } from '../config/chains';
 import { HexagonPattern } from './patterns';
 import { toErrorMessage, isErrorWithCode } from '../types/error';
 
@@ -110,25 +111,9 @@ const NetworkSwitcher: React.FC<NetworkSwitcherProps> = ({ onClose }) => {
       // If the chain hasn't been added to MetaMask
       if (isErrorWithCode(err) && err.code === 4902) {
         try {
-          const theme = networkThemes[targetChainId];
-          const netConfig = supportedNetworks.find((n) => n.chainId === targetChainId);
           await window.ethereum.request({
             method: 'wallet_addEthereumChain',
-            params: [
-              {
-                chainId: hexChainId,
-                chainName: theme.name,
-                nativeCurrency: netConfig?.nativeCurrency ?? {
-                  name: 'ETH',
-                  symbol: 'ETH',
-                  decimals: 18,
-                },
-                rpcUrls: netConfig?.rpcUrls ?? ['http://127.0.0.1:8545'],
-                ...(netConfig?.blockExplorerUrls
-                  ? { blockExplorerUrls: netConfig.blockExplorerUrls }
-                  : {}),
-              },
-            ],
+            params: [getAddChainParameters(targetChainId)],
           });
           await window.ethereum.request({
             method: 'wallet_switchEthereumChain',

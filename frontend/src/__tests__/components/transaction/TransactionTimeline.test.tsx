@@ -1,0 +1,38 @@
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import TransactionTimeline from '../../../components/transaction/TransactionTimeline';
+
+// The wallet is on mainnet: links must follow the transaction's chain instead
+vi.mock('../../../contexts/Web3Context', () => ({
+  useWeb3: () => ({ chainId: 1 }),
+}));
+
+const txHash = '0xabcdef1234567890';
+
+const renderTimeline = (chainId: number | null) =>
+  render(
+    <TransactionTimeline
+      chainId={chainId}
+      currentStage="pending"
+      events={[{ stage: 'pending', timestamp: Date.now(), message: 'Submitted', txHash }]}
+    />
+  );
+
+describe('TransactionTimeline', () => {
+  it.each([
+    [1, 'https://etherscan.io'],
+    [80002, 'https://amoy.polygonscan.com'],
+    [421614, 'https://sepolia.arbiscan.io'],
+  ])('links the hash to the explorer of chain %i', (chainId, explorer) => {
+    renderTimeline(chainId);
+
+    expect(screen.getByRole('link')).toHaveAttribute('href', `${explorer}/tx/${txHash}`);
+  });
+
+  it.each([31337, null])('shows the hash without a link on chain %s', (chainId) => {
+    renderTimeline(chainId);
+
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.getByText('0xabcd...7890')).toBeInTheDocument();
+  });
+});
