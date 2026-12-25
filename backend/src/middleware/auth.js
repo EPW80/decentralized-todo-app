@@ -1,6 +1,7 @@
 const { ethers } = require("ethers");
 const jwt = require("jsonwebtoken");
 const logger = require("../utils/logger");
+const { consumeNonce } = require("../services/nonceStore");
 
 /**
  * Verify Ethereum signature for wallet-based authentication
@@ -22,13 +23,21 @@ const verifyWalletSignature = async (req, res, next) => {
       });
     }
 
-    // Verify the signature
+    // Verify the signature before consuming the nonce so invalid attempts
+    // cannot burn a legitimate user's pending nonce
     const recoveredAddress = ethers.verifyMessage(message, signature);
 
     if (recoveredAddress.toLowerCase() !== address.toLowerCase()) {
       return res.status(401).json({
         success: false,
         error: "Invalid signature",
+      });
+    }
+
+    if (!consumeNonce(address, message)) {
+      return res.status(401).json({
+        success: false,
+        error: "Invalid, expired, or already used nonce",
       });
     }
 

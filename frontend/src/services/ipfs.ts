@@ -1,10 +1,17 @@
 import axios from "axios";
+import { apiService } from "./api";
 
-const PINATA_JWT = import.meta.env.VITE_PINATA_JWT || "";
+const dedicatedGateway = import.meta.env.VITE_PINATA_GATEWAY_URL || "";
+const normalizedDedicated = dedicatedGateway
+  ? dedicatedGateway.replace(/\/+$/, "").endsWith("/ipfs")
+    ? `${dedicatedGateway.replace(/\/+$/, "")}/`
+    : `${dedicatedGateway.replace(/\/+$/, "")}/ipfs/`
+  : "";
+
 const IPFS_GATEWAY =
-  import.meta.env.VITE_IPFS_GATEWAY || "https://gateway.pinata.cloud/ipfs/";
-
-const PINATA_API_URL = "https://api.pinata.cloud";
+  normalizedDedicated ||
+  import.meta.env.VITE_IPFS_GATEWAY ||
+  "https://gateway.pinata.cloud/ipfs/";
 
 /**
  * Check whether a value is an IPFS CID reference (prefixed with ipfs://).
@@ -29,56 +36,11 @@ export function gatewayUrl(cid: string): string {
 }
 
 /**
- * Upload a task description to IPFS via Pinata and return an ipfs:// URI.
- *
- * The description is wrapped in a JSON envelope:
- *   { description, version: 1, timestamp }
- *
- * Retries once on failure with a 1 s delay.
+ * Upload a task description to IPFS via the authenticated backend proxy
+ * and return an ipfs:// URI.
  */
 export async function uploadDescription(text: string): Promise<string> {
-  if (!PINATA_JWT) {
-    throw new Error("IPFS upload not configured — VITE_PINATA_JWT is missing");
-  }
-
-  const payload = {
-    pinataContent: {
-      description: text,
-      version: 1,
-      timestamp: Date.now(),
-    },
-    pinataMetadata: {
-      name: `todo-${Date.now()}`,
-    },
-  };
-
-  let lastError: Error | null = null;
-
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const response = await axios.post(
-        `${PINATA_API_URL}/pinning/pinJSONToIPFS`,
-        payload,
-        {
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${PINATA_JWT}`,
-          },
-          timeout: 15000,
-        },
-      );
-
-      const cid: string = response.data.IpfsHash;
-      return `ipfs://${cid}`;
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error(String(err));
-      if (attempt === 0) {
-        await new Promise((r) => setTimeout(r, 1000));
-      }
-    }
-  }
-
-  throw new Error(`Failed to upload to IPFS: ${lastError?.message}`);
+  return apiService.pinDescription(text);
 }
 
 /**

@@ -172,6 +172,7 @@ decentralized-todo-app/
 | GET    | `/api/todos/verify/:id`     | Verify todo against blockchain                                                          |
 | POST   | `/api/todos/sync`           | Manually sync a task from blockchain                                                    |
 | POST   | `/api/todos/restore`        | Restore a soft-deleted todo                                                             |
+| POST   | `/api/ipfs/pin`             | Pin the description through the backend and return an IPFS URI |
 
 ### Health
 
@@ -218,11 +219,11 @@ Four GitHub Actions workflows run automatically:
 
 ```bash
 MONGODB_URI=mongodb://localhost:27017/decentralized-todo    # Must include database name
-JWT_SECRET=your-secret-here
+JWT_SECRET=  # Generate with openssl rand -base64 32
 PORT=5000
 CORS_ORIGIN=http://localhost:5173
 EVENT_RECOVERY_DAYS=7    # Days of missed events to recover on restart
-PINATA_JWT=your-pinata-jwt                                   # For IPFS CID resolution
+PINATA_JWT=your-pinata-jwt                                   # Server-only, required for IPFS uploads
 PINATA_GATEWAY_URL=https://your-gateway.mypinata.cloud       # Dedicated Pinata gateway
 ```
 
@@ -234,7 +235,6 @@ VITE_DEFAULT_CHAIN_ID=31337
 VITE_SUPPORTED_CHAIN_IDS=31337,11155111,80002,421614,11155420
 VITE_CONTRACT_ADDRESS_31337=0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512
 VITE_CONTRACT_ADDRESS_11155111=0x0F4228B43aa4b9A8F05AD058a9508039A7B8ee4d
-VITE_PINATA_JWT=your-pinata-jwt                              # For uploading descriptions to IPFS
 VITE_PINATA_GATEWAY_URL=https://your-gateway.mypinata.cloud  # For resolving IPFS CIDs
 ```
 
@@ -259,13 +259,16 @@ VITE_PINATA_GATEWAY_URL=https://your-gateway.mypinata.cloud  # For resolving IPF
 - Vercel security headers (X-Frame-Options: DENY, X-Content-Type-Options: nosniff)
 - No private keys in client code; all signing via MetaMask
 
+The API stores login challenges in memory for five minutes. Use a single backend
+instance or route both login requests to the same instance.
+
 ## IPFS Integration
 
 Task descriptions are stored on IPFS instead of directly on-chain, reducing gas costs by ~79%.
 
 **How it works:**
 
-1. **Create task** — Frontend uploads the description JSON to Pinata, receives a CID
+1. **Create task** — The authenticated backend pins the description with Pinata and returns its CID
 2. **On-chain storage** — The CID (prefixed with `ipfs://`) is stored in the smart contract instead of the full text (~46 bytes vs up to 500 bytes)
 3. **Event sync** — Backend event listener detects `ipfs://` prefix, resolves the CID via gateway fallback chain, and caches the plain-text description in MongoDB
 4. **Display** — Frontend reads cached descriptions from the API; IPFS resolution is transparent to the user

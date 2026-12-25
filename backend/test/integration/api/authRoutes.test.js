@@ -35,7 +35,8 @@ describe('Auth Routes Integration Tests', () => {
       expect(response.body.timestamp).toBeDefined();
       expect(response.body.message).toContain(address);
       expect(response.body.message).toContain('Sign this message');
-      expect(typeof response.body.nonce).toBe('number');
+      expect(typeof response.body.nonce).toBe('string');
+      expect(response.body.nonce).toMatch(/^[a-f0-9]{32}$/);
       expect(typeof response.body.timestamp).toBe('number');
     });
 
@@ -88,7 +89,10 @@ describe('Auth Routes Integration Tests', () => {
   describe('POST /api/auth/login', () => {
     it('should authenticate with valid wallet signature and return token', async () => {
       const wallet = ethers.Wallet.createRandom();
-      const message = 'Sign this message to authenticate';
+      const nonceRes = await request(app)
+        .get(`/api/auth/nonce/${wallet.address}`)
+        .expect(200);
+      const message = nonceRes.body.message;
       const signature = await wallet.signMessage(message);
 
       const response = await request(app)
@@ -104,6 +108,27 @@ describe('Auth Routes Integration Tests', () => {
       expect(response.body.token).toBeDefined();
       expect(response.body.address).toBe(wallet.address.toLowerCase());
       expect(typeof response.body.token).toBe('string');
+    });
+
+    it('should reject replay of a previously used login signature', async () => {
+      const wallet = ethers.Wallet.createRandom();
+      const nonceRes = await request(app)
+        .get(`/api/auth/nonce/${wallet.address}`)
+        .expect(200);
+      const message = nonceRes.body.message;
+      const signature = await wallet.signMessage(message);
+
+      await request(app)
+        .post('/api/auth/login')
+        .send({ address: wallet.address, signature, message })
+        .expect(200);
+
+      const replayRes = await request(app)
+        .post('/api/auth/login')
+        .send({ address: wallet.address, signature, message })
+        .expect(401);
+
+      expect(replayRes.body.success).toBe(false);
     });
 
     it('should reject invalid signature', async () => {
@@ -182,7 +207,10 @@ describe('Auth Routes Integration Tests', () => {
 
     it('should handle case-insensitive addresses', async () => {
       const wallet = ethers.Wallet.createRandom();
-      const message = 'Sign this message';
+      const nonceRes = await request(app)
+        .get(`/api/auth/nonce/${wallet.address}`)
+        .expect(200);
+      const message = nonceRes.body.message;
       const signature = await wallet.signMessage(message);
 
       const response = await request(app)
@@ -200,7 +228,10 @@ describe('Auth Routes Integration Tests', () => {
 
     it('should return JWT token that contains address', async () => {
       const wallet = ethers.Wallet.createRandom();
-      const message = 'Sign this message';
+      const nonceRes = await request(app)
+        .get(`/api/auth/nonce/${wallet.address}`)
+        .expect(200);
+      const message = nonceRes.body.message;
       const signature = await wallet.signMessage(message);
 
       const response = await request(app)

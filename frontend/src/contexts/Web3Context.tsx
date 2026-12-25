@@ -44,6 +44,7 @@ export const Web3Provider: React.FC<Web3ProviderProps> = ({ children }) => {
   });
   const [provider, setProvider] = useState<BrowserProvider | null>(null);
   const isConnectingRef = useRef(false);
+  const session = useRef(0);
 
   // Check if MetaMask is installed
   const checkMetaMask = () => {
@@ -72,8 +73,7 @@ export const Web3Provider: React.FC<Web3ProviderProps> = ({ children }) => {
       const loginResponse = await apiService.login(address, signature, message);
 
       if (loginResponse.success && loginResponse.token) {
-        // Store token in localStorage
-        localStorage.setItem('authToken', loginResponse.token);
+        return loginResponse.token;
       } else {
         throw new Error('Failed to get authentication token');
       }
@@ -103,6 +103,7 @@ export const Web3Provider: React.FC<Web3ProviderProps> = ({ children }) => {
       return;
     }
 
+    const attempt = ++session.current;
     isConnectingRef.current = true;
     setWalletState((prev) => ({ ...prev, isConnecting: true, error: null }));
 
@@ -112,7 +113,9 @@ export const Web3Provider: React.FC<Web3ProviderProps> = ({ children }) => {
       const network = await browserProvider.getNetwork();
 
       // Authenticate with backend to get JWT token
-      await authenticate(accounts[0], browserProvider);
+      const token = await authenticate(accounts[0], browserProvider);
+      if (attempt !== session.current) return;
+      localStorage.setItem('authToken', token);
 
       setProvider(browserProvider);
       setWalletState({
@@ -126,6 +129,7 @@ export const Web3Provider: React.FC<Web3ProviderProps> = ({ children }) => {
       // Store connection state
       localStorage.setItem('walletConnected', 'true');
     } catch (error: unknown) {
+      if (attempt !== session.current) return;
       // Clear stale connection state so next page load doesn't auto-connect into an error
       localStorage.removeItem('walletConnected');
       localStorage.removeItem('authToken');
@@ -189,6 +193,7 @@ export const Web3Provider: React.FC<Web3ProviderProps> = ({ children }) => {
 
   // Disconnect wallet
   const disconnect = () => {
+    session.current++;
     setWalletState({
       address: null,
       chainId: null,
@@ -226,36 +231,34 @@ export const Web3Provider: React.FC<Web3ProviderProps> = ({ children }) => {
 
     const handleAccountsChanged = async (...args: unknown[]) => {
       const accounts = args[0] as string[];
-      if (accounts.length === 0) {
+      if (!accounts.length) {
         disconnect();
-      } else {
-        // Re-authenticate with new account
-        if (provider) {
-          try {
-            await authenticate(accounts[0], provider);
-            setWalletState((prev) => ({
-              ...prev,
-              address: accounts[0],
-            }));
-          } catch (error: unknown) {
-            console.error('Re-authentication failed:', error);
-            setWalletState((prev) => ({
-              ...prev,
-              error: 'Failed to authenticate with new account',
-            }));
-          }
-        } else {
-          setWalletState((prev) => ({
-            ...prev,
-            address: accounts[0],
-          }));
-        }
+        return;
+      }
+      if (!provider || accounts[0].toLowerCase() === walletState.address?.toLowerCase()) return;
+      const attempt = ++session.current;
+      localStorage.removeItem('authToken');
+      localStorage.removeItem('walletConnected');
+      setWalletState(prev => ({ ...prev, address: null, isConnected: false, isConnecting: true }));
+      try {
+        const token = await authenticate(accounts[0], provider);
+        if (attempt !== session.current) return;
+        localStorage.setItem('authToken', token);
+        localStorage.setItem('walletConnected', 'true');
+        setWalletState(prev => ({
+          ...prev, address: accounts[0], isConnected: true, isConnecting: false, error: null,
+        }));
+      } catch {
+        if (attempt !== session.current) return;
+        disconnect();
+        setWalletState(prev => ({ ...prev, error: 'Failed to authenticate with new account' }));
       }
     };
 
     const handleChainChanged = (...args: unknown[]) => {
       const chainIdHex = args[0] as string;
       const newChainId = parseInt(chainIdHex, 16);
+      if (provider && window.ethereum) setProvider(new BrowserProvider(window.ethereum));
       setWalletState((prev) => ({
         ...prev,
         chainId: newChainId,
@@ -275,7 +278,25 @@ export const Web3Provider: React.FC<Web3ProviderProps> = ({ children }) => {
       window.ethereum?.removeListener('chainChanged', handleChainChanged);
       window.ethereum?.removeListener('disconnect', handleDisconnect);
     };
-  }, [provider]);
+  }, [provider, walletState.address]);
+
+  // Clear wallet connection state if backend reports an expired/invalid JWT
+  useEffect(() => {
+    const handleAuthExpired = () => {
+      session.current++;
+      setWalletState({
+        address: null,
+        chainId: null,
+        isConnecting: false,
+        isConnected: false,
+        error: 'Your session expired. Please reconnect your wallet.',
+      });
+      setProvider(null);
+    };
+
+    window.addEventListener('auth:expired', handleAuthExpired);
+    return () => window.removeEventListener('auth:expired', handleAuthExpired);
+  }, []);
 
   // Auto-connect if previously connected
   useEffect(() => {

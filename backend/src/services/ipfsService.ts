@@ -1,9 +1,19 @@
 const logger = require("../utils/logger");
 
+const PINATA_API_URL = "https://api.pinata.cloud";
+
+const getDedicatedGateway = (): string | null => {
+  const raw = process.env.PINATA_GATEWAY_URL || "";
+  if (!raw) return null;
+  const trimmed = raw.replace(/\/+$/, "");
+  return trimmed.endsWith("/ipfs") ? `${trimmed}/` : `${trimmed}/ipfs/`;
+};
+
 const IPFS_GATEWAY =
   process.env.IPFS_GATEWAY || "https://gateway.pinata.cloud/ipfs/";
 const IPFS_GATEWAY_FALLBACK =
   process.env.IPFS_GATEWAY_FALLBACK || "https://ipfs.io/ipfs/";
+const IPFS_GATEWAY_TERTIARY = "https://dweb.link/ipfs/";
 
 /**
  * Check whether a value is an IPFS CID reference (prefixed with ipfs://).
@@ -53,10 +63,69 @@ export interface ResolvedDescription {
 }
 
 /**
+ * Pin a task description JSON envelope to IPFS via Pinata and return an ipfs:// URI.
+ */
+export async function pinDescription(text: string): Promise<string> {
+  const pinataJwt = process.env.PINATA_JWT || "";
+  if (!pinataJwt) {
+    const err = new Error(
+      "IPFS upload not configured — PINATA_JWT is missing",
+    ) as Error & { statusCode?: number };
+    err.statusCode = 503;
+    throw err;
+  }
+
+  const payload = {
+    pinataContent: {
+      description: text,
+      version: 1,
+      timestamp: Date.now(),
+    },
+    pinataMetadata: {
+      name: `todo-${Date.now()}`,
+    },
+  };
+
+  let lastError: Error | null = null;
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch(`${PINATA_API_URL}/pinning/pinJSONToIPFS`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${pinataJwt}`,
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(15000),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Pinata returned ${response.status}`);
+      }
+
+      const data = (await response.json()) as { IpfsHash?: string };
+      if (!data.IpfsHash) {
+        throw new Error("Pinata response missing IpfsHash");
+      }
+
+      return `ipfs://${data.IpfsHash}`;
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    }
+  }
+
+  throw new Error(`Failed to upload to IPFS: ${lastError?.message}`);
+}
+
+/**
  * Resolve a description value that may be an IPFS CID or plain text.
  *
  * - If the value starts with "ipfs://", fetches the JSON envelope from
- *   IPFS gateways (primary then fallback) and returns the description text.
+ *   IPFS gateways (Pinata dedicated -> primary -> fallback -> dweb.link) and returns the description text.
  * - If it's plain text, returns it unchanged with cid: null.
  *
  * On resolution failure, returns the raw ipfs:// URI as text so the caller
@@ -70,28 +139,27 @@ export async function resolveDescription(
   }
 
   const cid = extractCid(rawDescription);
-  const gateways = [IPFS_GATEWAY, IPFS_GATEWAY_FALLBACK];
+  const dedicated = getDedicatedGateway();
+  const gateways = Array.from(
+    new Set(
+      [
+        dedicated,
+        IPFS_GATEWAY,
+        IPFS_GATEWAY_FALLBACK,
+        IPFS_GATEWAY_TERTIARY,
+      ].filter((g): g is string => Boolean(g)),
+    ),
+  );
 
   for (const gw of gateways) {
     try {
       const data = (await fetchFromGateway(gw, cid)) as Record<string, unknown>;
 
-      if (
-        typeof data === "object" &&
-        data !== null &&
-        typeof data.description === "string"
-      ) {
-        logger.info(`Resolved IPFS CID ${cid} via ${gw}`);
-        return { text: data.description, cid };
+      const text = typeof data === "string" ? data : data?.description;
+      if (typeof text !== "string" || !text.trim() || text.length > 500) {
+        throw new Error("Invalid task description from IPFS gateway");
       }
-
-      // Unexpected format — return stringified content
-      const fallbackText =
-        typeof data === "string" ? data : JSON.stringify(data);
-      logger.warn(
-        `IPFS content for ${cid} has unexpected format, using raw content`,
-      );
-      return { text: fallbackText, cid };
+      return { text, cid };
     } catch (err) {
       const error = err as Error;
       logger.warn(`Failed to resolve CID ${cid} via ${gw}: ${error.message}`);
@@ -103,5 +171,5 @@ export async function resolveDescription(
   return { text: rawDescription, cid };
 }
 
-module.exports = { isIpfsCid, extractCid, resolveDescription };
-export default { isIpfsCid, extractCid, resolveDescription };
+module.exports = { isIpfsCid, extractCid, pinDescription, resolveDescription };
+export default { isIpfsCid, extractCid, pinDescription, resolveDescription };

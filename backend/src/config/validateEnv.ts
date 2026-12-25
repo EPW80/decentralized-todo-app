@@ -31,6 +31,7 @@ const validateEnv = (): boolean => {
     // Check for common weak values
     const weakSecrets: string[] = [
       "your_super_secret_jwt_key_change_this_in_production",
+      "GENERATE_STRONG_SECRET_USING_openssl_rand_base64_32",
       "secret",
       "jwt_secret",
       "change_me",

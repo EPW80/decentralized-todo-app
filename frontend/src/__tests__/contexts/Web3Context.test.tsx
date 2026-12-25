@@ -184,9 +184,7 @@ describe('Web3Context', () => {
 
       const connectBtn = screen.getByTestId('connect-btn');
 
-      await act(async () => {
-        await userEvent.click(connectBtn);
-      });
+      await userEvent.click(connectBtn);
 
       // Wait for connection and authentication to complete
       await waitFor(() => {
@@ -219,9 +217,7 @@ describe('Web3Context', () => {
 
       const connectBtn = screen.getByTestId('connect-btn');
 
-      await act(async () => {
-        await userEvent.click(connectBtn);
-      });
+      await userEvent.click(connectBtn);
 
       await waitFor(() => {
         expect(screen.getByTestId('error')).toHaveTextContent('MetaMask is not installed');
@@ -249,9 +245,7 @@ describe('Web3Context', () => {
 
       const connectBtn = screen.getByTestId('connect-btn');
 
-      await act(async () => {
-        await userEvent.click(connectBtn);
-      });
+      await userEvent.click(connectBtn);
 
       await waitFor(() => {
         expect(screen.getByTestId('error')).toHaveTextContent('rejected');
@@ -303,14 +297,10 @@ describe('Web3Context', () => {
       const connectBtn = screen.getByTestId('connect-btn');
 
       // Click multiple times rapidly
-      await act(async () => {
-        await userEvent.click(connectBtn);
-      });
+      await userEvent.click(connectBtn);
 
       // Click again while first request is pending
-      await act(async () => {
-        await userEvent.click(connectBtn);
-      });
+      await userEvent.click(connectBtn);
 
       // Resolve the first request
       await act(async () => {
@@ -327,6 +317,31 @@ describe('Web3Context', () => {
       );
       expect(requestAccountsCalls.length).toBe(1);
     });
+  });
+
+  it('clears the previous wallet when signing for a new account fails', async () => {
+    vi.mocked(apiService.apiService.getNonce).mockResolvedValue({ message: 'sign' });
+    vi.mocked(apiService.apiService.login).mockResolvedValueOnce({ success: true, token: 'first' })
+      .mockResolvedValueOnce({ success: false });
+    render(<Web3Provider><TestComponent /></Web3Provider>);
+    await userEvent.click(screen.getByTestId('connect-btn'));
+    await waitFor(() => expect(localStorageStore.authToken).toBe('first'));
+    const listener = mockEthereum.on.mock.calls.filter(([name]: string[]) => name === 'accountsChanged').pop()[1];
+    await act(async () => { await listener(['0x9999999999999999999999999999999999999999']); });
+    expect(localStorageStore.authToken).toBeUndefined();
+    expect(screen.getByTestId('isConnected')).toHaveTextContent('false');
+    expect(screen.getByTestId('address')).toHaveTextContent('No address');
+  });
+
+  it('clears wallet state on session expiry', async () => {
+    vi.mocked(apiService.apiService.getNonce).mockResolvedValue({ message: 'sign' });
+    vi.mocked(apiService.apiService.login).mockResolvedValue({ success: true, token: 'first' });
+    render(<Web3Provider><TestComponent /></Web3Provider>);
+    await userEvent.click(screen.getByTestId('connect-btn'));
+    await waitFor(() => expect(screen.getByTestId('isConnected')).toHaveTextContent('true'));
+    act(() => { window.dispatchEvent(new Event('auth:expired')); });
+    expect(screen.getByTestId('isConnected')).toHaveTextContent('false');
+    expect(screen.getByTestId('error')).toHaveTextContent(/session expired/i);
   });
 
   describe('Wallet Disconnection', () => {
@@ -352,18 +367,14 @@ describe('Web3Context', () => {
       );
 
       // Connect first
-      await act(async () => {
-        await userEvent.click(screen.getByTestId('connect-btn'));
-      });
+      await userEvent.click(screen.getByTestId('connect-btn'));
 
       await waitFor(() => {
         expect(screen.getByTestId('isConnected')).toHaveTextContent('true');
       }, { timeout: 5000 });
 
       // Then disconnect
-      await act(async () => {
-        await userEvent.click(screen.getByTestId('disconnect-btn'));
-      });
+      await userEvent.click(screen.getByTestId('disconnect-btn'));
 
       expect(screen.getByTestId('isConnected')).toHaveTextContent('false');
       expect(screen.getByTestId('address')).toHaveTextContent('No address');
@@ -394,9 +405,7 @@ describe('Web3Context', () => {
         </Web3Provider>
       );
 
-      await act(async () => {
-        await userEvent.click(screen.getByTestId('connect-btn'));
-      });
+      await userEvent.click(screen.getByTestId('connect-btn'));
 
       await waitFor(() => {
         expect(screen.getByTestId('isConnected')).toHaveTextContent('true');
@@ -423,9 +432,7 @@ describe('Web3Context', () => {
         </Web3Provider>
       );
 
-      await act(async () => {
-        await userEvent.click(screen.getByTestId('connect-btn'));
-      });
+      await userEvent.click(screen.getByTestId('connect-btn'));
 
       await waitFor(() => {
         expect(screen.getByTestId('error')).toHaveTextContent('Authentication failed');
