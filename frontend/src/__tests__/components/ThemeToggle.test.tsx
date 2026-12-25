@@ -45,8 +45,8 @@ describe('ThemeToggle Component', () => {
     const button = screen.getByRole('button');
     const img = button.querySelector('img');
 
-    // Should have a bulb icon image
-    expect(img).not.toBeNull();
+    expect(img).toBeInTheDocument();
+    expect(img).toHaveAttribute('src', '/bulb.png');
   });
 
   it('has hover effects', () => {

@@ -5,12 +5,12 @@ import { getGasPriceLevel } from '../../types/transaction';
 import LoadingSpinner from '../LoadingSpinner';
 
 interface GasTrendChartProps {
-  hours?: number;
+  blocks?: number;
   height?: number;
 }
 
-const GasTrendChart: React.FC<GasTrendChartProps> = ({ hours = 24, height = 200 }) => {
-  const { history, loading } = useHistoricalGasPrice(hours);
+const GasTrendChart: React.FC<GasTrendChartProps> = ({ blocks = 24, height = 200 }) => {
+  const { history, loading } = useHistoricalGasPrice(blocks);
   const networkTheme = useNetworkTheme();
 
   const chartData = useMemo(() => {
@@ -23,13 +23,13 @@ const GasTrendChart: React.FC<GasTrendChartProps> = ({ hours = 24, height = 200 
 
     // Create SVG path points
     const width = 100; // percentage
-    const step = width / (history.length - 1);
+    const step = width / Math.max(history.length - 1, 1);
 
     const points = history.map((h, i) => {
       const x = i * step;
       const normalizedPrice = ((h.price - minPrice) / priceRange);
       const y = height - (normalizedPrice * (height - 40)); // Leave margin for labels
-      return { x, y, price: h.price, timestamp: h.timestamp };
+      return { x, y, price: h.price, blockNumber: h.blockNumber };
     });
 
     // Create smooth curve path using quadratic bezier curves
@@ -85,8 +85,8 @@ const GasTrendChart: React.FC<GasTrendChartProps> = ({ hours = 24, height = 200 
       {/* Header */}
       <div className="flex items-start justify-between">
         <div>
-          <h3 className="text-lg font-bold text-gray-900 dark:text-white">Gas Price Trends</h3>
-          <p className="text-sm text-gray-600 dark:text-gray-400">Last {hours} hours</p>
+          <h3 className="text-lg font-bold text-gray-900 dark:text-white">Base Fee Trends</h3>
+          <p className="text-sm text-gray-600 dark:text-gray-400">Last {history.length} blocks</p>
         </div>
         <div className="text-right">
           <div className="flex items-center gap-2">
@@ -166,8 +166,7 @@ const GasTrendChart: React.FC<GasTrendChartProps> = ({ hours = 24, height = 200 
               className="opacity-60 hover:opacity-100 transition-opacity"
             >
               <title>
-                {point.price.toFixed(2)} Gwei at{' '}
-                {new Date(point.timestamp).toLocaleTimeString()}
+                {point.price.toFixed(2)} Gwei in block {point.blockNumber}
               </title>
             </circle>
           ))}

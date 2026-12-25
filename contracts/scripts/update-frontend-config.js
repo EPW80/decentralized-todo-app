@@ -9,11 +9,17 @@ async function updateFrontendConfig() {
 
   // Read deployment files
   const deploymentsDir = path.join(__dirname, "..", "deployments");
-  const frontendEnvPath = path.join(__dirname, "..", "..", "frontend", ".env");
+  const frontendDir = path.join(__dirname, "..", "..", "frontend");
+  const frontendEnvPath = path.join(frontendDir, ".env");
+  const frontendEnvExamplePath = path.join(frontendDir, ".env.example");
 
   if (!fs.existsSync(frontendEnvPath)) {
-    console.error("Frontend .env file not found!");
-    return;
+    if (fs.existsSync(frontendEnvExamplePath)) {
+      fs.copyFileSync(frontendEnvExamplePath, frontendEnvPath);
+      console.log("✓ Created frontend/.env from frontend/.env.example");
+    } else {
+      throw new Error("Frontend .env and .env.example files not found!");
+    }
   }
 
   // Read current .env file
@@ -46,8 +52,8 @@ async function updateFrontendConfig() {
 
     // Update the .env file
     const regex = new RegExp(
-      `VITE_CONTRACT_ADDRESS_${chainId}=.*`,
-      "g"
+      `^VITE_CONTRACT_ADDRESS_${chainId}=.*`,
+      "gm"
     );
 
     if (envContent.match(regex)) {
@@ -57,7 +63,7 @@ async function updateFrontendConfig() {
       );
       console.log(`✓ Updated contract address for chain ${chainId}: ${contractAddress}`);
     } else {
-      console.log(`⚠️  No entry found for chain ${chainId} in .env file`);
+      envContent += `\nVITE_CONTRACT_ADDRESS_${chainId}=${contractAddress}\n`;
     }
   }
 

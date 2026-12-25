@@ -143,14 +143,10 @@ describe('NetworkActivityStats Component', () => {
     // Verify subscription was established
     expect(mockProvider.on).toHaveBeenCalledWith('block', expect.any(Function));
 
-    // Unmount the component - the cleanup runs the return function
-    // which sets mounted = false to prevent further updates
+    // Unmount the component - cleanup must detach the exact block listener
     unmount();
 
-    // Component has been unmounted - verify no errors occurred
-    // Note: The component's cleanup sets mounted=false but doesn't properly call off
-    // due to blockSubscription never being assigned. This test passes if unmount succeeds.
-    expect(true).toBe(true);
+    expect(mockProvider.off).toHaveBeenCalledWith('block', mockProvider.on.mock.calls[0][1]);
   });
 
   it('handles provider errors gracefully', async () => {

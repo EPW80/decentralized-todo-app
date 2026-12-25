@@ -147,7 +147,7 @@ const ErrorFallback: React.FC<ErrorFallbackProps> = ({
           <p className="text-sm text-gray-600 dark:text-gray-400">
             If this problem persists, please contact support or{' '}
             <a
-              href="https://github.com/your-repo/issues"
+              href="https://github.com/EPW80/decentralized-todo-app/issues"
               target="_blank"
               rel="noopener noreferrer"
               className="text-purple-600 dark:text-purple-400 hover:underline font-medium focus:outline-none focus:ring-2 focus:ring-purple-500 rounded"

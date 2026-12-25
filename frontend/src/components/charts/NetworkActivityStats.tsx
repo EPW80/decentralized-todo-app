@@ -28,7 +28,12 @@ const NetworkActivityStats: React.FC = () => {
 
   useEffect(() => {
     let mounted = true;
-    const blockSubscription: (() => void) | null = null;
+
+    const handleBlock = (blockNumber: number) => {
+      if (mounted) {
+        setStats(prev => ({ ...prev, blockNumber }));
+      }
+    };
 
     const fetchNetworkStats = async () => {
       if (!provider || !isConnected) {
@@ -73,17 +78,13 @@ const NetworkActivityStats: React.FC = () => {
 
     // Subscribe to new blocks
     if (provider) {
-      provider.on('block', (blockNumber: number) => {
-        if (mounted) {
-          setStats(prev => ({ ...prev, blockNumber }));
-        }
-      });
+      provider.on('block', handleBlock);
     }
 
     return () => {
       mounted = false;
-      if (provider && blockSubscription) {
-        provider.off('block', blockSubscription);
+      if (provider) {
+        provider.off('block', handleBlock);
       }
     };
   }, [provider, isConnected]);
@@ -183,7 +184,7 @@ const NetworkActivityStats: React.FC = () => {
             {stats.blockTime > 0 ? `${stats.blockTime}s` : 'N/A'}
           </p>
           <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
-            Average confirmation
+            Latest block interval
           </p>
         </div>
 
@@ -202,7 +203,7 @@ const NetworkActivityStats: React.FC = () => {
             <span className="text-xs font-semibold text-gray-700 dark:text-gray-300">Gas Price</span>
           </div>
           <p className="text-2xl font-bold text-gray-900 dark:text-white">
-            {gasData.loading ? '...' : gasData.current.toFixed(1)}
+            {gasData.loading ? '...' : gasData.error ? 'N/A' : gasData.current.toFixed(1)}
           </p>
           <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
             Gwei (current)
@@ -218,7 +219,7 @@ const NetworkActivityStats: React.FC = () => {
             <span className="text-xs font-semibold text-gray-700 dark:text-gray-300">Health</span>
           </div>
           <p className="text-2xl font-bold text-green-600">
-            {isConnected ? 'Healthy' : 'Offline'}
+            {!isConnected ? 'Offline' : stats.lastBlockTimestamp ? 'Connected' : 'Unavailable'}
           </p>
           <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
             Network status
@@ -226,9 +227,8 @@ const NetworkActivityStats: React.FC = () => {
         </div>
       </div>
 
-      {/* Gas Price Range */}
-      <div className="p-4 bg-white dark:bg-gray-800 bg-opacity-50 rounded-xl space-y-3">
-        <p className="text-xs font-semibold text-gray-700 dark:text-gray-300">Gas Price Range</p>
+      {!gasData.error && <div className="p-4 bg-white dark:bg-gray-800 bg-opacity-50 rounded-xl space-y-3">
+        <p className="text-xs font-semibold text-gray-700 dark:text-gray-300">Estimated Gas Price Range</p>
         <div className="flex items-center gap-2">
           <div className="flex-1 space-y-1">
             <div className="flex items-center justify-between text-xs">
@@ -277,7 +277,7 @@ const NetworkActivityStats: React.FC = () => {
             </div>
           </div>
         </div>
-      </div>
+      </div>}
 
       {/* Last Updated */}
       <div className="text-xs text-center text-gray-500 dark:text-gray-400">
