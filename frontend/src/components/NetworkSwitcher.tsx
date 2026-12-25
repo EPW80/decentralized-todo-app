@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { useWeb3 } from '../contexts/Web3Context';
 import { networkThemes } from '../config/networkThemes';
-import Modal from './ui/Modal';
-import { AlertIcon, CheckIcon } from './ui/Icons';
+import { getAddChainParameters } from '../config/chains';
+import { HexagonPattern } from './patterns';
 import { toErrorMessage, isErrorWithCode } from '../types/error';
 
 interface NetworkSwitcherProps {
@@ -56,21 +56,9 @@ const NetworkSwitcher: React.FC<NetworkSwitcherProps> = ({ onClose }) => {
       // If the chain hasn't been added to MetaMask
       if (isErrorWithCode(err) && err.code === 4902) {
         try {
-          const theme = networkThemes[targetChainId];
           await window.ethereum.request({
             method: 'wallet_addEthereumChain',
-            params: [
-              {
-                chainId: hexChainId,
-                chainName: theme.name,
-                nativeCurrency: {
-                  name: 'ETH',
-                  symbol: 'ETH',
-                  decimals: 18,
-                },
-                rpcUrls: ['https://rpc.ankr.com/eth'], // You should configure proper RPC URLs
-              },
-            ],
+            params: [getAddChainParameters(targetChainId)],
           });
         } catch (addError: unknown) {
           setError(`Failed to add network: ${toErrorMessage(addError)}`);

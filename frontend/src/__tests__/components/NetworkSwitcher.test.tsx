@@ -209,6 +209,36 @@ describe('NetworkSwitcher Component', () => {
     });
   });
 
+  it.each([
+    ['Polygon Amoy', {
+      chainId: '0x13882',
+      chainName: 'Polygon Amoy',
+      nativeCurrency: { name: 'POL', symbol: 'POL', decimals: 18 },
+      rpcUrls: ['https://polygon-amoy.drpc.org'],
+      blockExplorerUrls: ['https://amoy.polygonscan.com'],
+    }],
+    ['Localhost', {
+      chainId: '0x7a69',
+      chainName: 'Localhost',
+      nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+      rpcUrls: ['http://127.0.0.1:8545'],
+    }],
+  ])('adds %s with its own chain parameters', async (name, params) => {
+    mockEthereum.request
+      .mockRejectedValueOnce({ code: 4902, message: 'Chain not found' })
+      .mockResolvedValueOnce(undefined);
+
+    renderNetworkSwitcher();
+    fireEvent.click(screen.getByText(name).closest('button')!);
+
+    await waitFor(() => {
+      expect(mockEthereum.request).toHaveBeenLastCalledWith({
+        method: 'wallet_addEthereumChain',
+        params: [params],
+      });
+    });
+  });
+
   it('shows rejection message when user cancels (error 4001)', async () => {
     mockEthereum.request.mockRejectedValueOnce({ code: 4001, message: 'User rejected' });
 
