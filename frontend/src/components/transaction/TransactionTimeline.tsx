@@ -1,5 +1,4 @@
 import React from 'react';
-import { useWeb3 } from '../../contexts/Web3Context';
 import { useNetworkTheme } from '../../hooks/useNetworkTheme';
 import { getExplorerTxUrl } from '../../config/chains';
 import type { TransactionStage } from '../../types/transaction';
@@ -64,7 +63,6 @@ const TransactionTimeline: React.FC<TransactionTimelineProps> = ({
   chainId,
   compact = false,
 }) => {
-  const { chainId } = useWeb3();
   const networkTheme = useNetworkTheme();
 
   const formatTime = (timestamp: number) => {
