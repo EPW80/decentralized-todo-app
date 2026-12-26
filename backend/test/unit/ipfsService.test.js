@@ -121,6 +121,23 @@ describe('ipfsService', () => {
       await expect(pinDescription('Buy milk')).rejects.toThrow('PINATA_JWT is missing');
     });
 
+    it('rejects a second environment setting before constructing headers', async () => {
+      process.env.PINATA_JWT = 'private-token\nIPFS_GATEWAY=https://example.org';
+      await expect(pinDescription('Buy milk')).rejects.toMatchObject({
+        statusCode: 503, message: 'IPFS upload credentials are misconfigured',
+      });
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it('keeps sensitive header details out of upload errors', async () => {
+      process.env.PINATA_JWT = 'private-token';
+      global.fetch.mockRejectedValue(new TypeError('Headers.append: Bearer private-token'));
+      await expect(pinDescription('Buy milk')).rejects.toMatchObject({
+        statusCode: 502, message: 'IPFS upload failed. Please try again.',
+      });
+      expect(global.fetch).toHaveBeenCalledTimes(2);
+    });
+
     it('should pin description to Pinata and return ipfs:// URI', async () => {
       process.env.PINATA_JWT = 'test-pinata-jwt';
       global.fetch = jest.fn().mockResolvedValueOnce({

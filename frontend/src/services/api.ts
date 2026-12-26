@@ -83,7 +83,14 @@ export const apiService = {
     const response = await api.post<ApiResponse<{ ipfsUri: string }>>(
       "/ipfs/pin",
       { description },
-    );
+    ).catch((error: unknown) => {
+      if (axios.isAxiosError(error) && (error.response?.status ?? 0) >= 500) {
+        throw new Error(error.response?.status === 503
+          ? "Task storage is unavailable. Please contact the site administrator."
+          : "Could not upload the task to IPFS. Please try again.");
+      }
+      throw error;
+    });
     if (!response.data.success || !response.data.data?.ipfsUri) {
       throw new Error(response.data.error || "Failed to pin description to IPFS");
     }

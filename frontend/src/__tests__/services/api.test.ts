@@ -15,6 +15,7 @@ vi.mock('axios', () => {
   return {
     default: {
       create: vi.fn(() => mockAxiosInstance),
+      isAxiosError: (error: { isAxiosError?: boolean }) => error?.isAxiosError,
     },
   };
 });
@@ -252,6 +253,16 @@ describe('apiService', () => {
   });
 
   describe('pinDescription', () => {
+    it('shows a safe upload error for a failed pin', async () => {
+      mockAxios.post.mockRejectedValueOnce({
+        isAxiosError: true,
+        response: { status: 500, data: { error: 'Bearer private-token' } },
+      });
+      await expect(apiService.pinDescription('Buy milk')).rejects.toThrow(
+        'Could not upload the task to IPFS. Please try again.',
+      );
+    });
+
     it('calls POST /ipfs/pin and returns ipfsUri', async () => {
       mockAxios.post.mockResolvedValue({
         data: { success: true, data: { ipfsUri: 'ipfs://QmTest' } },
