@@ -127,7 +127,7 @@ const TrustScore: React.FC<TrustScoreProps> = ({
           </LedgerRow>
           {address && (
             <LedgerRow name="Address">
-              <span className="font-mono text-sm font-normal">
+              <span className="text-sm font-normal">
                 {address.slice(0, 6)}...{address.slice(-4)}
               </span>
             </LedgerRow>

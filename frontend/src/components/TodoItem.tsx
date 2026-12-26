@@ -411,13 +411,13 @@ const TodoItem: React.FC<TodoItemProps> = ({
             <span className={`capitalize ${syncTone}`}>{localTodo.syncStatus}</span>
 
             <Tooltip content="Task number in the contract" position="top" delay={200}>
-              <span className="font-mono text-sm">#{localTodo.blockchainId}</span>
+              <span className="text-sm">#{localTodo.blockchainId}</span>
             </Tooltip>
 
             {explorerTxUrl && (
               <span className="inline-flex items-center gap-1">
                 <Tooltip
-                  content={<span className="font-mono text-xs">{localTodo.transactionHash}</span>}
+                  content={<span className="text-xs">{localTodo.transactionHash}</span>}
                   position="top"
                   delay={200}
                 >

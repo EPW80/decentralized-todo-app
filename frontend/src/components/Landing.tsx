@@ -38,7 +38,7 @@ const HeroArt: React.FC = () => (
       />
     </svg>
     <div className="crest absolute bottom-7 right-7 z-10 w-24 sm:w-28">
-      <span className="font-display text-4xl italic leading-none foil-text">DT</span>
+      <span className="text-4xl italic leading-none foil-text">DT</span>
     </div>
   </div>
 );

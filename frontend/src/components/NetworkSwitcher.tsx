@@ -169,7 +169,7 @@ const NetworkSwitcher: React.FC<NetworkSwitcherProps> = ({ onClose }) => {
                 <span className="font-medium">{theme.name}</span>
                 {isActive && <CheckIcon size={17} className="text-copper" />}
                 <span className="leader" />
-                <span className="font-mono text-sm text-ink-muted">{network.chainId}</span>
+                <span className="text-sm text-ink-muted">{network.chainId}</span>
               </button>
             </li>
           );

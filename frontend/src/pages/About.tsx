@@ -56,7 +56,7 @@ const About: React.FC = () => (
           <dl className="grid gap-x-10 gap-y-7 border-t border-rule pt-6 sm:grid-cols-2">
             {FEATURES.map(({ title, text }) => (
               <div key={title}>
-                <dt className="font-display text-xl">{title}</dt>
+                <dt className="text-xl">{title}</dt>
                 <dd className="mt-1.5 text-ink-muted">{text}</dd>
               </div>
             ))}

@@ -137,7 +137,7 @@ const WalletConnect: React.FC<WalletConnectProps> = ({ showErrors = true }) => {
             )}
           </button>
 
-          <Tooltip content={<span className="font-mono text-xs">{address}</span>} position="bottom" delay={200}>
+          <Tooltip content={<span className="text-xs">{address}</span>} position="bottom" delay={200}>
             <CopyButton
               text={address || ''}
               displayText={address ? formatAddress(address) : undefined}
