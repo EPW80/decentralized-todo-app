@@ -49,7 +49,7 @@ const CopyButton: React.FC<CopyButtonProps> = ({
       title={copied ? 'Copied!' : 'Click to copy'}
     >
       {(variant === 'text' || variant === 'both') && displayText && (
-        <span className="font-mono text-[0.9em]">{displayText}</span>
+        <span className="text-[0.9em]">{displayText}</span>
       )}
 
       {(variant === 'icon' || variant === 'both') && showIcon && (

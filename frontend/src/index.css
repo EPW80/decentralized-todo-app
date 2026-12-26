@@ -94,7 +94,6 @@
 }
 
 @theme inline {
-  --font-display: "Bodoni Moda", "Didot", "Bodoni MT", Georgia, serif;
   --font-sans: "Barlow", "Helvetica Neue", Arial, sans-serif;
   --font-label: "Barlow Condensed", "Arial Narrow", Arial, sans-serif;
 
@@ -137,11 +136,17 @@
   h1,
   h2,
   h3 {
-    font-family: var(--font-display);
     font-weight: 400;
     line-height: 1.12;
     letter-spacing: -0.01em;
     text-wrap: balance;
+  }
+
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: inherit;
   }
 
   p {
@@ -200,7 +205,6 @@
   }
 
   .numeral {
-    font-family: var(--font-display);
     font-weight: 400;
     font-variant-numeric: lining-nums;
     line-height: 1;
@@ -211,7 +215,7 @@
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
-    /* Bodoni's italic swashes overhang their box and would be clipped. */
+    /* Leave room for italic glyphs to overhang without clipping. */
     padding-inline: 0.06em;
     margin-inline: -0.06em;
     padding-bottom: 0.14em;

@@ -83,12 +83,12 @@ const TransactionTimeline: React.FC<TransactionTimelineProps> = ({
                     href={explorerTxUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="link font-mono text-sm"
+                    className="link text-sm"
                   >
                     {event.txHash.substring(0, 6)}...{event.txHash.substring(event.txHash.length - 4)}
                   </a>
                 ) : (
-                  <span className="font-mono text-sm">
+                  <span className="text-sm">
                     {event.txHash.substring(0, 6)}...{event.txHash.substring(event.txHash.length - 4)}
                   </span>
                 ))}

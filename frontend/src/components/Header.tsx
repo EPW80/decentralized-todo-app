@@ -41,13 +41,13 @@ const Header: React.FC = () => {
       >
         <div className="wrap flex items-center justify-between gap-4 py-3 lg:gap-8 lg:py-7">
           <Link to="/" className="group min-w-0">
-            <span className="block truncate font-display text-[clamp(1.2rem,6.4vw,1.5rem)] sm:text-3xl lg:text-[2.75rem] leading-tight tracking-tight">
+            <span className="block truncate text-[clamp(1.2rem,6.4vw,1.5rem)] sm:text-3xl lg:text-[2.75rem] leading-tight tracking-tight">
               Decentralized Todo
               <span className="foil-text" aria-hidden="true">
                 .
               </span>
             </span>
-            <span className="hidden font-display text-lg italic leading-tight text-copper lg:block">
+            <span className="hidden text-lg italic leading-tight text-copper lg:block">
               Powered by Blockchain
             </span>
           </Link>
