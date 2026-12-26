@@ -6,10 +6,10 @@
   "scripts": {
     "start": "TS_NODE_TRANSPILE_ONLY=true node -r ts-node/register src/index.ts",
     "dev": "nodemon --exec 'node -r ts-node/register' src/index.ts",
-    "build": "echo 'Backend is JavaScript + TypeScript (incremental migration) - no build step required'",
+    "build": "tsc --noEmit",
     "test": "jest --coverage",
     "test:watch": "jest --watch",
-    "lint": "eslint src/**/*.{js,ts}"
+    "lint": "eslint src --ext .js,.ts --max-warnings=0"
   },
   "keywords": [
     "blockchain",
@@ -29,6 +29,7 @@
     "express-validator": "^7.0.1",
     "helmet": "^7.1.0",
     "jsonwebtoken": "^9.0.2",
+    "mongodb": "^6.20.0",
     "mongoose": "^8.0.3",
     "ts-node": "^10.9.2",
     "typescript": "^5.9.3",

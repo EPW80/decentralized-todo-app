@@ -5,16 +5,12 @@ import Card from '../ui/Card';
 import { ChartTooltip, DataTable, YAxis, niceTicks } from './ChartParts';
 
 interface GasTrendChartProps {
-  hours?: number;
+  blocks?: number;
   height?: number;
 }
 
-const formatHour = (timestamp: number) =>
-  new Date(timestamp).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-
-const GasTrendChart: React.FC<GasTrendChartProps> = ({ hours = 24, height = 220 }) => {
-  // useHistoricalGasPrice simulates its series, so this card always says so.
-  const { history, loading } = useHistoricalGasPrice(hours);
+const GasTrendChart: React.FC<GasTrendChartProps> = ({ blocks = 24, height = 220 }) => {
+  const { history, loading } = useHistoricalGasPrice(blocks);
   const [active, setActive] = useState<number | null>(null);
 
   const chart = useMemo(() => {
@@ -42,11 +38,11 @@ const GasTrendChart: React.FC<GasTrendChartProps> = ({ hours = 24, height = 220 
   }, [history]);
 
   const title = 'Gas price trend';
-  const note = `Last ${hours} hours, in Gwei`;
+  const note = `Last ${blocks} blocks, in Gwei`;
 
   if (loading || !chart) {
     return (
-      <Card title={title} note={note} sample>
+      <Card title={title} note={note}>
         <div className="flex items-center justify-center" style={{ height }}>
           {loading ? <LoadingSpinner size="md" message="Loading gas prices..." /> : 'No gas prices to show yet.'}
         </div>
@@ -73,14 +69,14 @@ const GasTrendChart: React.FC<GasTrendChartProps> = ({ hours = 24, height = 220 
   };
 
   return (
-    <Card title={title} note={note} sample>
+    <Card title={title} note={note}>
       <div className="pl-8 pt-2">
         <div
           className="relative"
           style={{ height }}
           tabIndex={0}
           role="group"
-          aria-label={`Line chart of gas price over ${hours} hours. Use the left and right arrow keys to read each hour.`}
+          aria-label={`Line chart of gas price over ${blocks} blocks. Use the left and right arrow keys to read each block.`}
           onPointerMove={handlePointer}
           onPointerLeave={() => setActive(null)}
           onKeyDown={handleKeyDown}
@@ -119,15 +115,15 @@ const GasTrendChart: React.FC<GasTrendChartProps> = ({ hours = 24, height = 220 
             {shown && (
               <ChartTooltip
                 x={shown.x}
-                heading={formatHour(shown.timestamp)}
+                heading={`Block ${shown.blockNumber}`}
                 rows={[{ name: 'Gwei', value: shown.price.toFixed(1), color: 'var(--series-1)' }]}
               />
             )}
           </div>
         </div>
         <div className="mt-2 flex justify-between text-xs text-ink-subtle" aria-hidden="true">
-          {[0, Math.round(last / 2), last].map((i) => (
-            <span key={i}>{i === last ? 'Now' : formatHour(points[i].timestamp)}</span>
+          {Array.from(new Set([0, Math.round(last / 2), last])).map((i) => (
+            <span key={i}>{points[i].blockNumber}</span>
           ))}
         </div>
       </div>
@@ -146,10 +142,10 @@ const GasTrendChart: React.FC<GasTrendChartProps> = ({ hours = 24, height = 220 
       </dl>
 
       <DataTable
-        caption="Sample gas price by hour"
-        columns={['Hour', 'Gwei']}
+        caption="Gas price by block"
+        columns={['Block', 'Gwei']}
         rows={points.map((p) => [
-          new Date(p.timestamp).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }),
+          String(p.blockNumber),
           p.price.toFixed(1),
         ])}
       />

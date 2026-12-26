@@ -26,38 +26,32 @@ async function main() {
   }
 
   const deploymentInfo = JSON.parse(fs.readFileSync(deploymentFile, "utf8"));
-  const todoListAddress = deploymentInfo.contracts.TodoList.address;
+  const todoListAddress =
+    deploymentInfo.contracts?.TodoListV2?.address ||
+    deploymentInfo.proxy ||
+    deploymentInfo.contracts?.TodoList?.address;
 
-  console.log(`TodoList Contract Address: ${todoListAddress}`);
+  console.log(`TodoListV2 Contract Address: ${todoListAddress}`);
 
   // Get contract instance
-  const TodoList = await hre.ethers.getContractFactory("TodoList");
-  const todoList = TodoList.attach(todoListAddress);
+  const TodoListV2 = await hre.ethers.getContractFactory("TodoListV2");
+  const todoList = TodoListV2.attach(todoListAddress);
 
   // Get signer
   const [signer] = await hre.ethers.getSigners();
   console.log(`Interacting as: ${signer.address}\n`);
 
-  // Example interactions
-  console.log("=== Creating Tasks ===");
+  // Track only the tasks created by this invocation on a non-empty deployment.
+  async function createExample(description) {
+    const receipt = await (await todoList.createTask(description, 0)).wait();
+    const created = receipt.logs.find((log) => log.eventName === "TaskCreated");
+    if (!created) throw new Error("TaskCreated event missing from receipt");
+    return created.args.taskId;
+  }
 
-  // Create task 1
-  console.log("Creating task 1...");
-  let tx = await todoList.createTask("Buy groceries");
-  await tx.wait();
-  console.log("Task 1 created!");
-
-  // Create task 2
-  console.log("Creating task 2...");
-  tx = await todoList.createTask("Complete project documentation");
-  await tx.wait();
-  console.log("Task 2 created!");
-
-  // Create task 3
-  console.log("Creating task 3...");
-  tx = await todoList.createTask("Review pull requests");
-  await tx.wait();
-  console.log("Task 3 created!\n");
+  const firstId = await createExample("Buy groceries");
+  await createExample("Complete project documentation");
+  const thirdId = await createExample("Review pull requests");
 
   // Get all user tasks
   console.log("=== Retrieving Tasks ===");
@@ -81,16 +75,16 @@ async function main() {
 
   // Complete task 1
   console.log("=== Completing Task 1 ===");
-  tx = await todoList.completeTask(1);
+  tx = await todoList.completeTask(firstId);
   await tx.wait();
   console.log("Task 1 marked as completed!\n");
 
   // Check completion status
-  const isCompleted = await todoList.isTaskCompleted(1);
+  const isCompleted = await todoList.isTaskCompleted(firstId);
   console.log(`Task 1 completed status: ${isCompleted}\n`);
 
   // Get updated task details
-  const completedTask = await todoList.getTask(1);
+  const completedTask = await todoList.getTask(firstId);
   console.log("Updated Task 1 Details:");
   console.log(`  Completed: ${completedTask.completed}`);
   console.log(
@@ -100,7 +94,7 @@ async function main() {
 
   // Delete task 3
   console.log("=== Deleting Task 3 ===");
-  tx = await todoList.deleteTask(3);
+  tx = await todoList.deleteTask(thirdId);
   await tx.wait();
   console.log("Task 3 deleted!\n");
 
@@ -109,7 +103,7 @@ async function main() {
   console.log(`Final task count: ${finalCount}`);
 
   const finalTasks = await todoList.getUserTasks(signer.address);
-  console.log(`Remaining task IDs: ${finalTasks.join(", ")}\n`);
+  console.log(`All task IDs (including deleted): ${finalTasks.join(", ")}\n`);
 
   // Get total task count across all users
   const totalTasks = await todoList.getTotalTaskCount();

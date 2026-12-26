@@ -41,11 +41,12 @@ describe('useGasPrice Hook', () => {
     vi.useRealTimers();
   });
 
-  it('returns initial loading state', () => {
+  it('returns initial loading state', async () => {
     const { result } = renderHook(() => useGasPrice());
 
     expect(result.current.loading).toBe(true);
     expect(result.current.error).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
   });
 
   it('fetches gas price from provider', async () => {
@@ -62,7 +63,8 @@ describe('useGasPrice Hook', () => {
     expect(result.current.standard).toBeGreaterThan(result.current.slow);
   });
 
-  it('attempts API fetch for supported networks', async () => {
+  it('attempts API fetch for supported networks when VITE_ETHERSCAN_API_KEY is configured', async () => {
+    vi.stubEnv('VITE_ETHERSCAN_API_KEY', 'test-api-key');
     const mockApiResponse = {
       status: '1',
       result: {
@@ -88,6 +90,19 @@ describe('useGasPrice Hook', () => {
     expect(result.current.slow).toBe(25);
     expect(result.current.standard).toBe(30);
     expect(result.current.fast).toBe(35);
+    vi.unstubAllEnvs();
+  });
+
+  it('uses provider fee data when no Etherscan API key is configured', async () => {
+    const { result } = renderHook(() => useGasPrice());
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(result.current.loading).toBe(false);
+    expect(result.current.current).toBe(30);
   });
 
   it('falls back to provider when API fails', async () => {
@@ -178,83 +193,41 @@ describe('useHistoricalGasPrice Hook', () => {
     vi.useRealTimers();
   });
 
-  it('returns initial loading state', async () => {
+  it('returns no data without a provider', () => {
     const { result } = renderHook(() => useHistoricalGasPrice());
-
-    // The hook immediately generates mock data synchronously, so loading becomes false
-    // after the first effect runs
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(100);
-    });
-    
-    // After effect runs, loading should be false and history populated
-    expect(result.current.loading).toBe(false);
-    expect(result.current.history.length).toBeGreaterThan(0);
+    expect(result.current).toEqual({loading: false, history: []});
   });
 
-  it('generates historical data points', async () => {
-    const { result } = renderHook(() => useHistoricalGasPrice(24));
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(100);
+  it('uses actual block numbers and excludes the next block prediction', async () => {
+    const send = vi.fn().mockResolvedValue({
+      oldestBlock: '0x64', baseFeePerGas: ['0x1', '0x3b9aca00', '0x8'],
     });
-    expect(result.current.loading).toBe(false);
-
-    expect(result.current.history.length).toBeGreaterThan(0);
-    expect(result.current.history[0]).toHaveProperty('timestamp');
-    expect(result.current.history[0]).toHaveProperty('price');
+    vi.mocked(Web3Context.useWeb3).mockReturnValue({...Web3Context.useWeb3(), provider: { send } as any});
+    const { result } = renderHook(() => useHistoricalGasPrice(2));
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(send).toHaveBeenCalledWith('eth_feeHistory', ['0x2', 'latest', []]);
+    expect(result.current.history).toEqual([
+      { blockNumber: 100, price: 1e-9 }, { blockNumber: 101, price: 1 },
+    ]);
   });
 
-  it('generates correct number of data points', async () => {
-    const hours = 12;
-    const { result } = renderHook(() => useHistoricalGasPrice(hours));
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(100);
-    });
-    expect(result.current.loading).toBe(false);
-
-    // Should have hours + 1 data points (including current)
-    expect(result.current.history.length).toBe(hours + 1);
+  it('does not fabricate data when the RPC rejects fee history', async () => {
+    const send = vi.fn().mockRejectedValue(new Error('unsupported'));
+    vi.mocked(Web3Context.useWeb3).mockReturnValue({...Web3Context.useWeb3(), provider: { send } as any});
+    const { result } = renderHook(() => useHistoricalGasPrice());
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(result.current).toEqual({loading: false, history: []});
   });
 
-  it('adjusts base price for different networks', async () => {
-    // Test with mainnet
-    const { result: mainnetResult } = renderHook(() => useHistoricalGasPrice(24));
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(100);
-    });
-    expect(mainnetResult.current.loading).toBe(false);
-
-    const mainnetPrices = mainnetResult.current.history.map(d => d.price);
-
-    // Test with testnet
-    vi.mocked(Web3Context.useWeb3).mockReturnValue({
-      chainId: 11155111,
-      address: null,
-      isConnected: false,
-      isConnecting: false,
-      error: null,
-      connect: vi.fn(),
-      disconnect: vi.fn(),
-      switchNetwork: vi.fn(),
-      provider: null,
-    });
-
-    const { result: testnetResult } = renderHook(() => useHistoricalGasPrice(24));
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(100);
-    });
-    expect(testnetResult.current.loading).toBe(false);
-
-    const testnetPrices = testnetResult.current.history.map(d => d.price);
-
-    // Mainnet should generally have higher prices
-    const mainnetAvg = mainnetPrices.reduce((a, b) => a + b, 0) / mainnetPrices.length;
-    const testnetAvg = testnetPrices.reduce((a, b) => a + b, 0) / testnetPrices.length;
-
-    expect(mainnetAvg).toBeGreaterThan(testnetAvg);
+  it('clears history on disconnect', async () => {
+    const send = vi.fn().mockResolvedValue({oldestBlock: '0x1', baseFeePerGas: ['0x0', '0x1']});
+    const disconnected = Web3Context.useWeb3();
+    vi.mocked(Web3Context.useWeb3).mockReturnValue({...disconnected, provider: { send } as any});
+    const { result, rerender } = renderHook(() => useHistoricalGasPrice());
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(result.current.history).toHaveLength(1);
+    vi.mocked(Web3Context.useWeb3).mockReturnValue(disconnected);
+    rerender();
+    expect(result.current.history).toEqual([]);
   });
 });
