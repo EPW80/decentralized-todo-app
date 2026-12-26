@@ -66,13 +66,19 @@ export interface ResolvedDescription {
  * Pin a task description JSON envelope to IPFS via Pinata and return an ipfs:// URI.
  */
 export async function pinDescription(text: string): Promise<string> {
-  const pinataJwt = process.env.PINATA_JWT || "";
+  const pinataJwt = process.env.PINATA_JWT?.trim();
   if (!pinataJwt) {
     const err = new Error(
       "IPFS upload not configured — PINATA_JWT is missing",
     ) as Error & { statusCode?: number };
     err.statusCode = 503;
     throw err;
+  }
+
+  if (/[^\x21-\x7e]/.test(pinataJwt)) {
+    throw Object.assign(new Error("IPFS upload credentials are misconfigured"), {
+      statusCode: 503,
+    });
   }
 
   const payload = {
@@ -86,8 +92,7 @@ export async function pinDescription(text: string): Promise<string> {
     },
   };
 
-  let lastError: Error | null = null;
-
+  let credentialsRejected = false;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const response = await fetch(`${PINATA_API_URL}/pinning/pinJSONToIPFS`, {
@@ -101,7 +106,11 @@ export async function pinDescription(text: string): Promise<string> {
       });
 
       if (!response.ok) {
-        throw new Error(`Pinata returned ${response.status}`);
+        if (response.status === 401 || response.status === 403) {
+          credentialsRejected = true;
+          break;
+        }
+        throw new Error("Pinata upload failed");
       }
 
       const data = (await response.json()) as { IpfsHash?: string };
@@ -110,15 +119,20 @@ export async function pinDescription(text: string): Promise<string> {
       }
 
       return `ipfs://${data.IpfsHash}`;
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error(String(err));
+    } catch {
+      // Fetch errors can include the entire Authorization header.
       if (attempt === 0) {
         await new Promise((r) => setTimeout(r, 1000));
       }
     }
   }
 
-  throw new Error(`Failed to upload to IPFS: ${lastError?.message}`);
+  const message = credentialsRejected
+    ? "IPFS upload credentials were rejected"
+    : "IPFS upload failed. Please try again.";
+  throw Object.assign(new Error(message), {
+    statusCode: credentialsRejected ? 503 : 502,
+  });
 }
 
 /**
