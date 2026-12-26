@@ -7,6 +7,8 @@ import GasPriceIndicator from '../components/transaction/GasPriceIndicator';
 import GasTrendChart from '../components/charts/GasTrendChart';
 import ActivityChart from '../components/charts/ActivityChart';
 import NetworkActivityStats from '../components/charts/NetworkActivityStats';
+import TrustScore from '../components/security/TrustScore';
+import ValidationBadge from '../components/security/ValidationBadge';
 import ConfirmationProgress from '../components/transaction/ConfirmationProgress';
 import TransactionTimeline from '../components/transaction/TransactionTimeline';
 import Card from '../components/ui/Card';
@@ -97,23 +99,14 @@ const WalletAnalytics: React.FC = () => {
       }
     }
 
-  // Sample data for demo purposes
-  const [demoTransaction] = useState(() => ({
-    stage: 'confirming' as TransactionStage,
-    confirmations: 8,
-    requiredConfirmations: 12,
-    blockNumber: 12345678,
-    events: [
-      { stage: 'initiated' as TransactionStage, timestamp: Date.now() - 300000, message: 'Approved in the wallet' },
-      { stage: 'pending' as TransactionStage, timestamp: Date.now() - 240000, message: 'Submitted to the network' },
-      {
-        stage: 'confirming' as TransactionStage,
-        timestamp: Date.now() - 180000,
-        message: '8 of 12 confirmations',
-        blockNumber: 12345678,
-      },
-    ],
-  }));
+    const points: Array<{ date: string; count: number; type: 'created' | 'completed' | 'deleted' }> = [];
+    for (const [date, c] of Array.from(counts.entries()).sort(([a], [b]) => a.localeCompare(b))) {
+      if (c.created > 0) points.push({ date, count: c.created, type: 'created' });
+      if (c.completed > 0) points.push({ date, count: c.completed, type: 'completed' });
+      if (c.deleted > 0) points.push({ date, count: c.deleted, type: 'deleted' });
+    }
+    return points;
+  }, [todos]);
 
   const requiredConfirmations = getRequiredConfirmations(chainId);
   const stage: TransactionStage = receipt?.failed ? 'failed'
@@ -154,8 +147,10 @@ const WalletAnalytics: React.FC = () => {
           <section>
             <h2 className="double-rule mb-7 pt-5 text-3xl">Trends</h2>
             <div className="grid gap-6 lg:grid-cols-2">
-              <GasTrendChart hours={24} />
-              <ActivityChart data={sampleActivityData} days={7} sample />
+              <GasTrendChart blocks={24} />
+              {error ? <Card title="Task activity"><p>Task activity unavailable</p></Card>
+                : !isConnected ? <Card title="Task activity"><p>Connect your wallet to view task activity.</p></Card>
+                  : <ActivityChart data={activityData} days={7} />}
             </div>
           </section>
 
@@ -176,20 +171,23 @@ const WalletAnalytics: React.FC = () => {
 
           <section>
             <h2 className="double-rule mb-7 pt-5 text-3xl">Transaction tracking</h2>
-            <div className="grid gap-6 lg:grid-cols-2">
-              <Card title="Confirmation progress" sample>
-                <ConfirmationProgress
-                  stage={demoTransaction.stage}
-                  confirmations={demoTransaction.confirmations}
-                  requiredConfirmations={demoTransaction.requiredConfirmations}
-                  blockNumber={demoTransaction.blockNumber}
-                  showDetails={true}
-                />
-              </Card>
-              <Card title="Transaction timeline" sample>
-                <TransactionTimeline chainId={chainId} events={demoTransaction.events} currentStage={demoTransaction.stage} />
-              </Card>
-            </div>
+            {isConnected && !error && latestTodo && receipt ? (
+              <div className="grid gap-6 lg:grid-cols-2">
+                <Card title="Confirmation progress">
+                  <ConfirmationProgress stage={stage} confirmations={receipt.confirmations}
+                    requiredConfirmations={requiredConfirmations} blockNumber={receipt.blockNumber} showDetails />
+                </Card>
+                <Card title="Transaction timeline">
+                  <TransactionTimeline chainId={latestTodo.chainId} currentStage={stage} events={[{
+                    stage, txHash: hash, blockNumber: receipt.blockNumber,
+                    timestamp: new Date(latestTodo.blockchainCreatedAt).getTime(),
+                    message: `Task #${latestTodo.blockchainId} creation`,
+                  }]} />
+                </Card>
+              </div>
+            ) : <p>{!isConnected ? 'Connect your wallet to view transactions.'
+              : error ? 'Task activity unavailable'
+                : latestTodo ? 'Transaction receipt unavailable' : 'No task creation to display'}</p>}
           </section>
         </div>
       </div>
